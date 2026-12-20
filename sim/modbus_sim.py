@@ -22,6 +22,7 @@ from plant import Plant
 
 EX_FUNCTION, EX_ADDRESS, EX_VALUE = 1, 2, 3
 BASE_PORT = 5020
+IDLE_TIMEOUT_S = 60.0     # drop a connection that sends nothing for this long
 # ponytail: one lock for all devices and the plant; per-device locks if it ever matters
 LOCK = threading.Lock()
 
@@ -61,6 +62,9 @@ def _write(dev, fc, addr, values):
 def handle_pdu(dev, pdu):
     """Answer one request PDU (function code + data). Returns the response PDU."""
     fc = pdu[0]
+    # a request of the wrong length is malformed (exception 3), whatever it contains
+    if fc in (3, 4, 6) and len(pdu) != 5:
+        return _exception(fc, EX_VALUE)
     try:
         if fc in (3, 4):
             addr, qty = struct.unpack(">HH", pdu[1:5])
@@ -99,6 +103,7 @@ def _recv_exact(sock, n):
 class Handler(socketserver.BaseRequestHandler):
     def handle(self):
         dev = self.server.device
+        self.request.settimeout(IDLE_TIMEOUT_S)
         try:
             while True:
                 head = _recv_exact(self.request, 7)

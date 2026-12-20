@@ -52,6 +52,7 @@ class Pdu(unittest.TestCase):
 
     def test_short_frame(self):
         self.assertEqual(mb.handle_pdu(self.dev, bytes([3, 0])), bytes([0x83, 3]))
+        self.assertEqual(mb.handle_pdu(self.dev, bytes([16, 0, 0, 0])), bytes([0x90, 3]))
 
     def test_int32_words(self):
         for value in (0, 1, -1, 160_400, -5_000, 2**31 - 1, -2**31):
