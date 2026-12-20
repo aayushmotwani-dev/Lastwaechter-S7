@@ -15,7 +15,7 @@ VERSION : 0.1
       ret : Int;
       retLocal : Int;
       clockOk : Bool;
-      tod : DInt;
+      secOfDay : DInt;
       i : Int;
       closedOver : Bool;
       anyShed : Bool;
@@ -59,11 +59,11 @@ BEGIN
 	    // Int: then skip this cycle.
 	    #ret := RD_SYS_T(OUT => #now);
 	    #clockOk := #ret >= 0;
-	    #tod := USINT_TO_DINT(#now.HOUR) * 3600 + USINT_TO_DINT(#now.MINUTE) * 60 + USINT_TO_DINT(#now.SECOND);
+	    #secOfDay := USINT_TO_DINT(#now.HOUR) * 3600 + USINT_TO_DINT(#now.MINUTE) * 60 + USINT_TO_DINT(#now.SECOND);
 	    #closedOver := FALSE;
-	    IF #clockOk AND #tod <> "LW_Data".LastTod THEN
-	        "LW_Data".LastTod := #tod;
-	        "LW_Interval_DB"(Tod_s := #tod,
+	    IF #clockOk AND #secOfDay <> "LW_Data".LastTod THEN
+	        "LW_Data".LastTod := #secOfDay;
+	        "LW_Interval_DB"(Tod_s := #secOfDay,
 	                         P_kW := "LW_Modbus_DB".GridP_kW,
 	                         Energy_Wh := "LW_Modbus_DB".GridE_Wh,
 	                         CommFault := "LW_Modbus_DB".MeterFault,

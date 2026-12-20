@@ -54,7 +54,7 @@ VERSION : 0.1
       isWrite : Bool;
       mode : USInt;
       addr : UDInt;
-      len : UInt;
+      dataLen : UInt;
       done : Bool;
       err : Bool;
       busy : Bool;
@@ -90,19 +90,19 @@ BEGIN
 	    END_IF;
 	    CASE #job OF
 	        1:
-	            #dev := 1; #isWrite := FALSE; #mode := 104; #addr := 0; #len := 5;
+	            #dev := 1; #isWrite := FALSE; #mode := 104; #addr := 0; #dataLen := 5;
 	        2:
-	            #dev := 2; #isWrite := FALSE; #mode := 104; #addr := 0; #len := 4;
+	            #dev := 2; #isWrite := FALSE; #mode := 104; #addr := 0; #dataLen := 4;
 	        3:
-	            #dev := 3; #isWrite := FALSE; #mode := 104; #addr := 0; #len := 4;
+	            #dev := 3; #isWrite := FALSE; #mode := 104; #addr := 0; #dataLen := 4;
 	        4:
-	            #dev := 3; #isWrite := TRUE; #mode := 106; #addr := 0; #len := 1;
+	            #dev := 3; #isWrite := TRUE; #mode := 106; #addr := 0; #dataLen := 1;
 	        5:
-	            #dev := 4; #isWrite := FALSE; #mode := 104; #addr := 0; #len := 4;
+	            #dev := 4; #isWrite := FALSE; #mode := 104; #addr := 0; #dataLen := 4;
 	        6:
-	            #dev := 4; #isWrite := TRUE; #mode := 106; #addr := 0; #len := 1;
+	            #dev := 4; #isWrite := TRUE; #mode := 106; #addr := 0; #dataLen := 1;
 	        ELSE
-	            #dev := 2; #isWrite := TRUE; #mode := 106; #addr := 0; #len := 1;
+	            #dev := 2; #isWrite := TRUE; #mode := 106; #addr := 0; #dataLen := 1;
 	    END_CASE;
 
 	    // REQ is level-controlled: one call with REQ = FALSE between two jobs,
@@ -129,7 +129,7 @@ BEGIN
 	             DISCONNECT := FALSE,
 	             MB_MODE := #mode,
 	             MB_DATA_ADDR := #addr,
-	             MB_DATA_LEN := #len,
+	             MB_DATA_LEN := #dataLen,
 	             MB_DATA_PTR := "LW_Comm".BufMeter,
 	             CONNECT := "LW_Comm".Conn[1]);
 	    IF #isWrite AND #dev = 2 THEN
@@ -137,7 +137,7 @@ BEGIN
 	                 DISCONNECT := FALSE,
 	                 MB_MODE := #mode,
 	                 MB_DATA_ADDR := #addr,
-	                 MB_DATA_LEN := #len,
+	                 MB_DATA_LEN := #dataLen,
 	                 MB_DATA_PTR := "LW_Comm".BufSubW,
 	                 CONNECT := "LW_Comm".Conn[2]);
 	    ELSE
@@ -145,7 +145,7 @@ BEGIN
 	                 DISCONNECT := FALSE,
 	                 MB_MODE := #mode,
 	                 MB_DATA_ADDR := #addr,
-	                 MB_DATA_LEN := #len,
+	                 MB_DATA_LEN := #dataLen,
 	                 MB_DATA_PTR := "LW_Comm".BufSub,
 	                 CONNECT := "LW_Comm".Conn[2]);
 	    END_IF;
@@ -154,7 +154,7 @@ BEGIN
 	                 DISCONNECT := FALSE,
 	                 MB_MODE := #mode,
 	                 MB_DATA_ADDR := #addr,
-	                 MB_DATA_LEN := #len,
+	                 MB_DATA_LEN := #dataLen,
 	                 MB_DATA_PTR := "LW_Comm".BufWb1W,
 	                 CONNECT := "LW_Comm".Conn[3]);
 	    ELSE
@@ -162,7 +162,7 @@ BEGIN
 	                 DISCONNECT := FALSE,
 	                 MB_MODE := #mode,
 	                 MB_DATA_ADDR := #addr,
-	                 MB_DATA_LEN := #len,
+	                 MB_DATA_LEN := #dataLen,
 	                 MB_DATA_PTR := "LW_Comm".BufWb1,
 	                 CONNECT := "LW_Comm".Conn[3]);
 	    END_IF;
@@ -171,7 +171,7 @@ BEGIN
 	                 DISCONNECT := FALSE,
 	                 MB_MODE := #mode,
 	                 MB_DATA_ADDR := #addr,
-	                 MB_DATA_LEN := #len,
+	                 MB_DATA_LEN := #dataLen,
 	                 MB_DATA_PTR := "LW_Comm".BufWb2W,
 	                 CONNECT := "LW_Comm".Conn[4]);
 	    ELSE
@@ -179,7 +179,7 @@ BEGIN
 	                 DISCONNECT := FALSE,
 	                 MB_MODE := #mode,
 	                 MB_DATA_ADDR := #addr,
-	                 MB_DATA_LEN := #len,
+	                 MB_DATA_LEN := #dataLen,
 	                 MB_DATA_PTR := "LW_Comm".BufWb2,
 	                 CONNECT := "LW_Comm".Conn[4]);
 	    END_IF;
