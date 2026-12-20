@@ -1,0 +1,17 @@
+# Python tests of the reference logic and the simulator. Standard library only,
+# so there is nothing to install. The PLC sources are not compiled here: that
+# needs TIA Portal.
+name: tests
+
+on: [push, pull_request]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python -m unittest discover sim
+      - run: python sim/test_monkey.py
