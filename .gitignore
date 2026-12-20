@@ -13,3 +13,6 @@ System/
 TMP/
 XRef/
 AdditionalFiles/
+
+# replay frames (sim/replay.py)
+build/

@@ -14,16 +14,18 @@ Y_MAX = 200                     # kW at the top of both plots
 
 
 def simulate(par):
-    """Both modes over the same day: interval records, kW per minute, shed times."""
+    """Both modes over the same day: interval records, kW per minute, shed times
+    and the per-second dicts of plant.run_day (index = second of the day)."""
     out = {}
     for name, mode in (("off", peak.MODE_OFF), ("auto", peak.MODE_AUTO)):
         seconds = []
         recs = plant.run_day(mode, par, seconds=seconds)
         day = seconds[-86401:-1]            # 00:00:00 to 23:59:59, without the warm-up
-        per_min = [sum(p for _, p, _ in day[m * 60:(m + 1) * 60]) / 60 for m in range(1440)]
-        sheds = [cur[0] for prev, cur in zip(seconds[-86402:-2], day) if cur[2] > prev[2]]
+        per_min = [sum(s["p_kw"] for s in day[m * 60:(m + 1) * 60]) / 60 for m in range(1440)]
+        sheds = [cur["t"] for prev, cur in zip(seconds[-86402:-2], day)
+                 if cur["shed_count"] > prev["shed_count"]]
         out[name] = {"recs": sorted(recs, key=lambda r: r["index"]),
-                     "per_min": per_min, "sheds": sheds}
+                     "per_min": per_min, "sheds": sheds, "seconds": day}
     return out
 
 

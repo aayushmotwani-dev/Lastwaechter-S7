@@ -9,6 +9,13 @@ signal. Meters and wallboxes are read and set over Modbus TCP with MB_CLIENT.
 A Python simulator stands in for the meters, the wallboxes and the factory, so
 everything can be tested without hardware.
 
+![Replay of the simulated morning: power curve and the Auto panel](docs/demo.gif)
+
+The simulated morning from 07:15 to 10:30: the load manager sheds the
+wallboxes, the heat pump and the compressor to stay below 150 kW, then the
+§14a window starts. Full replay from 05:30 to 13:00: [docs/demo.mp4](docs/demo.mp4).
+Remake it with `python sim/replay.py --chrome <chrome.exe> --ffmpeg <ffmpeg.exe>`.
+
 ![Grid power over one simulated day, Off vs Auto](docs/day.svg)
 
 One simulated factory day: without the load manager the highest 15-min average
@@ -45,19 +52,21 @@ The same day per quarter hour: Off is over the limit in 5 intervals, Auto in non
     sim/peak.py            decision logic in Python, the reference for the SCL
     sim/plant.py           factory model; run it to simulate one day
     sim/chart.py           draws that day as docs/day.svg and docs/intervals.svg
+    sim/replay.py          frames of the morning as SVG, then docs/demo.mp4 and demo.gif
     sim/modbus_sim.py      Modbus TCP server for four devices (function codes 3, 4, 6, 16)
     sim/test_peak.py       unit tests of the logic
     sim/test_modbus.py     unit tests of the Modbus simulator
     sim/test_e2e.py        the PLC's Modbus job sequence against modbus_sim.py
     sim/test_monkey.py     property tests on random days, Modbus fuzzing
     sim/test_chart.py      the two charts are valid SVG and show the right numbers
+    sim/test_replay.py     the replay panel against the plant.run_day records
     plc/                   SCL, UDT and DB sources for TIA Portal, numbered in import order
 
 ## Running
 
 Python 3.12, standard library only. No packages to install.
 
-    python -m unittest discover sim      # all tests, about 13 s
+    python -m unittest discover sim      # all tests, about 18 s
     python sim/test_monkey.py            # long property and fuzz run, about 35 s
     python sim/plant.py                  # one simulated day, with and without the manager
     python sim/chart.py                  # the same day as docs/day.svg and docs/intervals.svg
@@ -81,11 +90,11 @@ only.
 
 ## Tests
 
-`python -m unittest discover sim` runs 77 tests in about 13 s: 54 for the
+`python -m unittest discover sim` runs 83 tests in about 18 s: 54 for the
 logic (worked example, shedding, §14a, meter checks, clock steps, alarms, edge
 cases), 12 for the Modbus simulator, 3 short property and fuzz tests, 6 for
-the charts, and 2 in `sim/test_e2e.py`. The first compares the job table in the SCL with
-section 5 of the I/O list. The second starts `modbus_sim.py` on 127.0.0.1
+the charts, 6 for the replay, and 2 in `sim/test_e2e.py`. The first
+compares the job table in the SCL with section 5 of the I/O list. The second starts `modbus_sim.py` on 127.0.0.1
 and runs the 12 slots of "LW_Modbus" three times, with the function codes,
 addresses, lengths and ports read from the SCL and DB sources, then
 decodes the answers as the SCL does and compares them with the plant. A

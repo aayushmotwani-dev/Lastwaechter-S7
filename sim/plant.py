@@ -106,8 +106,10 @@ def run_day(mode, par=None, dim_from_s=10 * 3600, dim_to_s=10 * 3600 + 1800, see
             seconds=None):
     """Simulate one day with the reference logic. Returns the 96 interval records.
 
-    If seconds is a list, (time of day, grid kW, shed count) is appended to it
-    every second, for the chart.
+    If seconds is a list, one dict per second is appended to it for the chart
+    and the replay: plant values, the interval state and each load's flags.
+    The flags and setpoints are the PLC's after this second's cycle; the plant
+    applies them in the next second.
     """
     par = par or peak.Params()
     start = 86400 - 60                       # 23:59:00 the day before
@@ -132,7 +134,13 @@ def run_day(mode, par=None, dim_from_s=10 * 3600, dim_to_s=10 * 3600 + 1800, see
         plant.comp_block = out["comp_block"]
         plant.dim14a = dim
         if seconds is not None:
-            seconds.append((plant.tod_s, plant.p_grid_kw, sh.shed_count))
+            seconds.append({
+                "t": plant.tod_s, "p_kw": plant.p_grid_kw, "shed_count": sh.shed_count,
+                "e_kwh": iv.energy_kwh, "elapsed_s": iv.elapsed_s, "pred_kw": iv.pred_kw,
+                "dim": dim, "wb_a": (out["wb1_a"], out["wb2_a"]),
+                "wb_status": tuple(plant.wb_status), "pressure_bar": plant.pressure_bar,
+                "loads": {ld.name: (ld.shed, ld.limited, ld.force_on, ld.p_act_kw)
+                          for ld in loads}})
     return records
 
 
