@@ -102,8 +102,13 @@ class Plant:
         self.energy_wh += self.p_grid_kw * 1000 / 3600
 
 
-def run_day(mode, par=None, dim_from_s=10 * 3600, dim_to_s=10 * 3600 + 1800, seed=1):
-    """Simulate one day with the reference logic. Returns the 96 interval records."""
+def run_day(mode, par=None, dim_from_s=10 * 3600, dim_to_s=10 * 3600 + 1800, seed=1,
+            seconds=None):
+    """Simulate one day with the reference logic. Returns the 96 interval records.
+
+    If seconds is a list, (time of day, grid kW, shed count) is appended to it
+    every second, for the chart.
+    """
     par = par or peak.Params()
     start = 86400 - 60                       # 23:59:00 the day before
     plant = Plant(tod_s=start, seed=seed)
@@ -126,6 +131,8 @@ def run_day(mode, par=None, dim_from_s=10 * 3600, dim_to_s=10 * 3600 + 1800, see
         plant.sg1, plant.sg2 = out["sg1"], out["sg2"]
         plant.comp_block = out["comp_block"]
         plant.dim14a = dim
+        if seconds is not None:
+            seconds.append((plant.tod_s, plant.p_grid_kw, sh.shed_count))
     return records
 
 

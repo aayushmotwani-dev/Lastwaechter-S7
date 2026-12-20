@@ -9,12 +9,21 @@ signal. Meters and wallboxes are read and set over Modbus TCP with MB_CLIENT.
 A Python simulator stands in for the meters, the wallboxes and the factory, so
 everything can be tested without hardware.
 
+![Grid power over one simulated day, Off vs Auto](docs/day.svg)
+
+One simulated factory day: without the load manager the highest 15-min average
+is 160.4 kW, with it 140.9 kW, below the 150 kW limit.
+
+![15-min average per interval, Off vs Auto](docs/intervals.svg)
+
+The same day per quarter hour: Off is over the limit in 5 intervals, Auto in none.
+
 ## Status
 
 | Part | State |
 |------|-------|
 | Specification, I/O list, algorithm, test plan | written |
-| Python reference logic (sim/peak.py) | done, 53 unit tests pass |
+| Python reference logic (sim/peak.py) | done, 54 unit tests pass |
 | Modbus TCP simulator (sim/modbus_sim.py, sim/plant.py) | done, 12 unit tests and 2 end-to-end tests pass, tested on localhost only |
 | Property and fuzz tests (sim/test_monkey.py) | done, see Tests |
 | PLC program (plc/) | written, not compiled yet: TIA Portal is not installed. Compared line by line with sim/peak.py after each change. |
@@ -31,20 +40,23 @@ everything can be tested without hardware.
     docs/learn.md          background for readers new to Siemens and Modbus
     sim/peak.py            decision logic in Python, the reference for the SCL
     sim/plant.py           factory model; run it to simulate one day
+    sim/chart.py           draws that day as docs/day.svg and docs/intervals.svg
     sim/modbus_sim.py      Modbus TCP server for four devices (function codes 3, 4, 6, 16)
     sim/test_peak.py       unit tests of the logic
     sim/test_modbus.py     unit tests of the Modbus simulator
     sim/test_e2e.py        the PLC's Modbus job sequence against modbus_sim.py
     sim/test_monkey.py     property tests on random days, Modbus fuzzing
+    sim/test_chart.py      the two charts are valid SVG and show the right numbers
     plc/                   SCL, UDT and DB sources for TIA Portal, numbered in import order
 
 ## Running
 
 Python 3.12, standard library only. No packages to install.
 
-    python -m unittest discover sim      # all tests, about 10 s
+    python -m unittest discover sim      # all tests, about 13 s
     python sim/test_monkey.py            # long property and fuzz run, about 35 s
     python sim/plant.py                  # one simulated day, with and without the manager
+    python sim/chart.py                  # the same day as docs/day.svg and docs/intervals.svg
     python sim/modbus_sim.py             # Modbus server on 127.0.0.1:5020-5023
     python sim/modbus_sim.py --host 0.0.0.0 --speed 10 --start 07:30
 
@@ -65,10 +77,10 @@ only.
 
 ## Tests
 
-`python -m unittest discover sim` runs 70 tests in about 10 s: 53 for the
+`python -m unittest discover sim` runs 77 tests in about 13 s: 54 for the
 logic (worked example, shedding, §14a, meter checks, clock steps, alarms, edge
-cases), 12 for the Modbus simulator, 3 short property and fuzz tests, and
-2 in `sim/test_e2e.py`. The first compares the job table in the SCL with
+cases), 12 for the Modbus simulator, 3 short property and fuzz tests, 6 for
+the charts, and 2 in `sim/test_e2e.py`. The first compares the job table in the SCL with
 section 5 of the I/O list. The second starts `modbus_sim.py` on 127.0.0.1
 and runs the 12 slots of "LW_Modbus" three times, with the function codes,
 addresses, lengths and ports read from the SCL and DB sources, then
