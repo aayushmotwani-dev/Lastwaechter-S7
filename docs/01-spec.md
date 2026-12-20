@@ -122,6 +122,9 @@ Rules:
 5. Min on and min off times always apply, in every mode, because they
    protect the equipment (compressor motor starts per hour, heat pump
    compressor, charging sessions of the cars).
+6. A wallbox that was held at the dimmed level (section 7) counts as a
+   partly shed load after the signal ends. It goes back to full current
+   through rule 2, with P_back = 11 - 4.2 = 6.8 kW, one wallbox per step.
 
 ## 7. §14a EnWG dimming
 
@@ -144,13 +147,26 @@ box (Steuerbox) at the meter cabinet gives one relay contact.
   to 4.2 kW" (some models offer this, check the chosen model). The other
   goes to the PLC input DI_14aDim. The heat pump stays compliant even if the
   PLC is stopped.
-- The PLC limits both wallboxes to 6 A per phase (3 x 230 V x 6 A = 4.14 kW,
-  below 4.2 kW) while the signal is on.
+- The PLC limits both wallboxes to 6 A per phase while the signal is on.
+  At 230 V this is 3 x 230 V x 6 A = 4.14 kW, below 4.2 kW. At 240 V,
+  which is still inside the normal voltage band, it is 4.32 kW. Whether 6 A
+  is accepted must be checked against the grid operator's rules; if not,
+  the wallbox has to be limited by power instead of current.
 - Each wallbox is set at commissioning to fall back to 6 A if it gets no
   setpoint for 30 s, so a PLC or network failure also stays below 4.2 kW.
 - The dimming applies in all modes, including Off and Manual.
-- The peak-load logic keeps running. When it checks whether a dimmed wallbox
-  may come back, it counts 4.2 kW instead of 11 kW.
+- The peak-load logic keeps running. When it checks whether a shed §14a
+  device may come back while dimming is on, it counts 4.2 kW instead of its
+  nominal power.
+- When the signal ends, the wallboxes do not jump back to 16 A together
+  (+13.7 kW at once). In Auto they stay at 6 A and go back to 16 A one at a
+  time, each only when there is room (section 6, rule 6). In Off and Manual
+  they go back at once. The heat pump returns by itself, since its EVU input
+  is wired directly.
+- On some heat pumps, SG Ready contact 1 and the EVU input are the same
+  terminal, and a setting in the heat pump decides whether it blocks or
+  dims. Then the PLC's SG Ready contact and the control box contact meet at
+  one input. Check the terminal plan of the chosen model before wiring.
 
 The polarity of the control box contact (closed = dim or open = dim) is set
 by the grid operator's technical connection rules (TAB). Here 1 = dim.
@@ -176,8 +192,8 @@ all three modes.
 | F02 | Grid power implausible | below PMin_kW or above PMax_kW | Fallback |
 | F03 | Grid meter frozen | energy counter unchanged for 10 s while P > 1 kW | Fallback |
 | F04 | Sub-meter does not answer | no good read for 5 s | Heat pump and compressor counted at nominal power |
-| F05 | Wallbox 1 does not answer | no good read for 5 s | Wallbox 1 left out of shedding; the wallbox uses its own 6 A fallback |
-| F06 | Wallbox 2 does not answer | same | same for wallbox 2 |
+| F05 | Wallbox 1 not under control | no good read for 5 s, or the current in use (IR 3) differs from the setpoint for more than 5 s | Wallbox 1 left out of shedding. Without communication it uses its own 6 A fallback; setpoint writes to it are skipped until it answers again |
+| F06 | Wallbox 2 not under control | same | same for wallbox 2 |
 | F07 | Limit exceeded | a valid quarter hour closed above Limit_kW | Alarm stays until acknowledged |
 | F08 | No reserve | P_need > 0 and no load left that may be shed | Warning while active |
 | F09 | Air pressure low | pressure switch open | Compressor forced on (info) |

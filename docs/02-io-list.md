@@ -46,8 +46,9 @@ December 2026); the effect of each state is set in the heat pump.
 | 3 | 0 : 1 | Raised operation (higher setpoints) | no |
 | 4 | 1 : 1 | Start command | no |
 
-Newer heat pumps with SG Ready version 1.1 handle the states differently, and
-SG Ready blocking is not the same as §14a dimming. Check the chosen model.
+SG Ready blocking is not the same as §14a dimming. On some heat pumps
+contact 1 and the EVU input are the same terminal (spec section 7). Check the
+terminal plan of the chosen model.
 
 ## 4. Modbus TCP register map (example map)
 
@@ -103,17 +104,32 @@ FALSE).
 ## 5. Modbus jobs in the PLC
 
 One MB_CLIENT instance per device, each with its own connection ID. Only one
-request is active at a time; the jobs run in a fixed round.
+request is active at a time. A round has 12 slots: every odd slot reads the
+grid meter, the even slots run jobs 2-7 in turn. So a device that does not
+answer delays the next meter read by one receive timeout (0.5 s), not by a
+whole round. How long MB_CLIENT tries to open a connection to a device that
+is switched off is not known yet; it is checked in PLCSIM (test T27).
 
-| Job | Client | Connection ID | MB_MODE | Function code | Address | Length |
-|-----|--------|---------------|---------|---------------|---------|--------|
-| 1 | meter | 1 | 104 | 04 read input registers | 0 | 5 |
-| 2 | sub-meter | 2 | 104 | 04 | 0 | 4 |
-| 3 | wallbox 1 | 3 | 104 | 04 | 0 | 4 |
-| 4 | wallbox 1 | 3 | 106 | 06 write single register | 0 | 1 |
-| 5 | wallbox 2 | 4 | 104 | 04 | 0 | 4 |
-| 6 | wallbox 2 | 4 | 106 | 06 | 0 | 1 |
-| 7 | sub-meter (simulation only) | 2 | 106 | 06 | 0 | 1 |
+| Job | Slot | Client | Connection ID | MB_MODE | Function code | Address | Length | Buffer in "LW_Comm" |
+|-----|------|--------|---------------|---------|---------------|---------|--------|---------------------|
+| 1 | 1, 3, 5, 7, 9, 11 | meter | 1 | 104 | 04 read input registers | 0 | 5 | BufMeter |
+| 2 | 2 | sub-meter | 2 | 104 | 04 | 0 | 4 | BufSub |
+| 3 | 4 | wallbox 1 | 3 | 104 | 04 | 0 | 4 | BufWb1 |
+| 4 | 6 | wallbox 1 | 3 | 106 | 06 write single register | 0 | 1 | BufWb1W |
+| 5 | 8 | wallbox 2 | 4 | 104 | 04 | 0 | 4 | BufWb2 |
+| 6 | 10 | wallbox 2 | 4 | 106 | 06 | 0 | 1 | BufWb2W |
+| 7 | 12 | sub-meter (simulation only) | 2 | 106 | 06 | 0 | 1 | BufSubW |
+
+Rules:
+
+- A job ends with DONE or ERROR. If neither comes within 1 s and the client
+  is not busy, the job is counted as failed. A busy client is waited for, so
+  a late reply can never be taken as the answer to the next job.
+- Read and write jobs on the same client use separate buffers.
+- Write slots 6 and 10 are skipped while that wallbox gives no good read
+  (no answer for 5 s). Slot 12 is skipped outside the simulation.
+- Jobs 3 and 5 also read IR 3 (current in use). If it differs from the
+  setpoint for more than 5 s, F05 or F06 is set.
 
 MB_MODE values 101-116 select the Modbus function code directly, with a
 0-based address (Siemens application example 102020340, section 4.3). The
@@ -129,5 +145,5 @@ plant each device has its own IP address and port 502.
 - Digital outputs: 7 used of 10, 3 spare.
 - Analog inputs: none used.
 - Modbus TCP connections: 4 (connection IDs 1-4).
-- Modbus registers read per round: 5 + 4 + 4 + 4 = 17. Written: 2, plus 1 in
-  simulation.
+- Modbus requests per round of 12 slots: 6 meter reads (30 registers),
+  3 other reads (12 registers), 2 writes, plus 1 write in simulation.

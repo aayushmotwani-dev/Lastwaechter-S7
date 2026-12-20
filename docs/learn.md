@@ -83,7 +83,16 @@ description (TCON_IP_v4: IP address, port, connection ID) and a buffer for
 the registers. It works in the background over several PLC cycles: you set
 REQ, keep calling it every cycle, and one cycle later or many cycles later
 DONE or ERROR comes back. That is why "LW_Modbus" is a small state machine
-that runs one request at a time.
+that runs one request at a time. Two details from a review of the first
+version:
+
+- A device that is switched off makes its request wait for the receive
+  timeout. If the meter were read only once per round, two silent wallboxes
+  could push the meter read past its 5 s fault time and raise a false F01.
+  So the meter is read in every second slot.
+- A job only ends when its client is no longer BUSY. Otherwise a late reply
+  to a read could land in the buffer of the next write on the same client.
+  Reads and writes also use separate buffers.
 
 ## 6. SCL, FB and UDT
 
@@ -104,8 +113,8 @@ assignment, `//` for comments.
 - OB1 ("Main") is the program the CPU runs again and again, typically every
   few milliseconds. Our OB1 calls "LW_Modbus" every cycle and the two logic
   FBs once per clock second.
-- A timer like `TON` is itself an FB. `#TJob(IN := #Req, PT := T#3S)` starts
-  timing when IN goes TRUE, sets Q after 3 s, and resets when IN is FALSE.
+- A timer like `TON` is itself an FB. `#TJob(IN := #Req, PT := T#1S)` starts
+  timing when IN goes TRUE, sets Q after 1 s, and resets when IN is FALSE.
 
 One thing that trips up people coming from Python: the PLC runs the whole
 program in a loop, and outputs only change at the end of each cycle. So you
@@ -136,7 +145,7 @@ make the meter report nonsense with `meter bad`, to test the fault handling.
 
 The PLC code cannot be tested before TIA Portal is installed, and even then
 PLCSIM tests are slow. So the logic is written in Python first (sim/peak.py)
-and tested with 35 unit tests in a few seconds. The SCL blocks copy it step
+and tested with 41 unit tests in a few seconds. The SCL blocks copy it step
 by step with the same names. When a PLCSIM test fails later, you can check
 the same case in Python and see whether the rule or the translation is wrong.
 

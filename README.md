@@ -14,13 +14,13 @@ everything can be tested without hardware.
 | Part | State |
 |------|-------|
 | Specification, I/O list, algorithm, test plan | written |
-| Python reference logic (sim/peak.py) | done, 24 unit tests pass |
-| Modbus TCP simulator (sim/modbus_sim.py, sim/plant.py) | done, 11 unit tests pass, tested on localhost only |
+| Python reference logic (sim/peak.py) | done, 29 unit tests pass |
+| Modbus TCP simulator (sim/modbus_sim.py, sim/plant.py) | done, 12 unit tests pass, tested on localhost only |
 | PLC program (plc/) | written, not compiled yet: TIA Portal is not installed. Reviewed twice line by line against sim/peak.py. |
 | PLCSIM tests (docs/04-test-plan.md) | not run yet |
 | HMI | not started |
 
-Every unit test was checked by breaking the code on purpose once (43 changes
+Every unit test was checked by breaking the code on purpose once (54 changes
 such as `>=` to `>` or a removed condition); each change made at least one
 test fail, and every test failed for at least one change.
 
@@ -29,7 +29,7 @@ test fail, and every test failed for at least one change.
     docs/01-spec.md        what the system does: plant, limits, rules, faults
     docs/02-io-list.md     digital I/O, Modbus register map, count check
     docs/03-algorithm.md   the peak-load logic step by step with a worked example
-    docs/04-test-plan.md   25 test cases for PLCSIM against the simulator
+    docs/04-test-plan.md   29 test cases for PLCSIM against the simulator
     docs/learn.md          background for readers new to Siemens and Modbus
     sim/peak.py            decision logic in Python, the reference for the SCL
     sim/plant.py           factory model; run it to simulate one day
@@ -91,17 +91,20 @@ MB_CLIENT and MB_SERVER", V3.0 (07/2019):
 
 Not checked yet (to confirm in the TIA Portal help or by compiling):
 
-1. MB_MODE 104 (function code 4) and 106 (function code 6). The example only
-   lists 103 and 116.
+1. MB_MODE 104/106 not confirmed by Siemens docs; the example only lists
+   103 and 116. Fallback: MB_MODE 0 with MB_DATA_ADDR 30001 (read input
+   registers) and MB_MODE 1 with MB_DATA_ADDR 40001 (write holding register).
 2. MB_CLIENT on the CPU 1214C G2 and its number of parallel connections.
 3. The exact formal parameter names of MB_CLIENT in the TIA V21 version (the
    example shows them through a wrapper FB).
 4. CONNECT and MB_DATA_PTR pointing into the global DB "LW_Comm", and DB start
    values for TCON_IP_v4 (HW_ANY, CONN_OUC) written as plain numbers.
-5. InterfaceId 64: must be the hardware identifier of the CPU's PROFINET
-   interface in the device configuration.
+5. InterfaceId 64 must match the HW ID of the 1214C G2 PROFINET port
+   (device configuration, system constants).
 6. RD_LOC_T: call form `#ret := RD_LOC_T(OUT => #now);` and the meaning of
-   its return value. Local time needs the time zone set in the CPU.
+   its return value. OB1 treats a negative value (16#8xxx) as an error,
+   skips the per-second logic and sets F10. Local time needs the time zone
+   set in the CPU.
 7. TON_TIME as the type of a multi-instance TON in SCL.
 8. Conversions SHL, WORD_TO_DWORD, DWORD_TO_DINT, DWORD_TO_UDINT,
    DINT_TO_REAL, INT_TO_WORD, USINT_TO_DINT, DINT_TO_INT, and MIN/MAX with
@@ -113,6 +116,14 @@ Not checked yet (to confirm in the TIA Portal help or by compiling):
 11. Retentive memory: "LW_Data" is NON_RETAIN in this version, so HMI changes
     to Par and the log are lost at power-off. Decide in TIA which parts to
     make retentive.
+12. MB_CLIENT receive timeout: LW_Modbus sets the static tag `Rcv_Timeout`
+    of each instance to 0.5 (seconds, Real). The name and unit come from
+    third-party descriptions, not from Siemens documents, and the defaults
+    given there differ. If the tag does not exist, delete that region; the
+    meter then needs a longer fault time than 5 s (test T27).
+13. That BUSY of MB_CLIENT stays TRUE until a reply or the receive timeout,
+    so LW_Modbus can wait for it before starting the next job.
+14. WORD_TO_INT for the wallbox "current in use" register.
 
 ## Facts and sources
 
