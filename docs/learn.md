@@ -145,9 +145,25 @@ make the meter report nonsense with `meter bad`, to test the fault handling.
 
 The PLC code cannot be tested before TIA Portal is installed, and even then
 PLCSIM tests are slow. So the logic is written in Python first (sim/peak.py)
-and tested with 41 unit tests in a few seconds. The SCL blocks copy it step
+and tested with unit tests in a few seconds. The SCL blocks copy it step
 by step with the same names. When a PLCSIM test fails later, you can check
 the same case in Python and see whether the rule or the translation is wrong.
+
+Unit tests only check the cases someone thought of. sim/test_monkey.py adds
+two other kinds:
+
+- Property tests (also called monkey tests here): a random day is generated
+  from a seed, with random load steps, meter dropouts, stuck wallboxes,
+  clock steps and §14a signals. After every simulated second the test checks
+  rules that must always hold, for example "a load is never switched again
+  before its min on time" or "a quarter hour is never recorded twice". The
+  seed makes a failing day repeatable: run it again with the same number and
+  the same failure appears. This found five bugs that no unit test had
+  caught (README, section Tests).
+- Fuzz tests: thousands of random and broken Modbus frames are sent to the
+  simulator, and each answer is compared with a small independent model of
+  the Modbus rules. A real meter or wallbox will also see broken frames, and
+  the PLC side must cope with whatever comes back.
 
 To check that the tests are worth something, each rule was broken on purpose
 once (for example `>=` changed to `>`), and a test failed every time.

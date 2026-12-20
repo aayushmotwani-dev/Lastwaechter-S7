@@ -9,40 +9,48 @@ section 4.
 
 ## 1. Timing
 
-OB1 reads the local time with RD_LOC_T and turns it into seconds of the day
-(0-86399). Whenever that number changes, OB1 calls "LW_Interval" and then
-"LW_Shed", so the logic runs once per clock second. Modbus polling runs in
-every cycle in between.
+OB1 reads the system time (UTC) with RD_SYS_T and turns it into seconds of
+the day (0-86399). Whenever that number changes, OB1 calls "LW_Interval" and
+then "LW_Shed", so the logic runs once per clock second. Modbus polling runs
+in every cycle in between.
 
 The quarter hour index is seconds / 900 (integer division), so the intervals
 start at :00, :15, :30 and :45 like the meter's. The PLC clock must be set by
 NTP; a clock that is two minutes off shifts every interval by two minutes
 against the meter (fault F10 only catches a clock that was never set).
 
-Each 1-second power value is counted for the second that has just ended. If
-the program was not called for more than 10 s (clock jump, CPU stop), only
-10 s are counted and the interval is marked invalid.
+Each 1-second power value is counted for the second that has just ended.
+Each call counts as one second (dt = 1), because OB1
+calls the blocks on every change of the clock second. Clock steps are
+handled in step 1 below; spec section 10.1 gives the reasons.
 
 ## 2. Steps of "LW_Interval" (once per second)
 
-1. Time since last call: dt = (tod - previous tod + 86400) MOD 86400,
-   limited to 10 s. The + 86400 handles midnight. A result above 43200 s
-   (12 h) means the clock was stepped back, for example by NTP. Then dt = 0
-   and no interval change is made in this call, so no energy is invented and
-   no quarter hour is closed twice.
+1. Clock: step = (tod - previous tod + 86400) MOD 86400. The + 86400
+   handles midnight.
+   - step 1-10 s: normal.
+   - step 0, or 86390-86399 (set back by up to 10 s): hold. The block works
+     with the previous time until the clock has caught up.
+   - anything else: a jump. The running interval becomes invalid.
+   dt = 1.
 2. Meter check, in this order:
    - no good Modbus read for 5 s: fault 1 (F01)
-   - power below -5 kW or above 400 kW: fault 2 (F02)
+   - power not between -5 kW and 400 kW: fault 2 (F02). Written as
+     NOT (P >= min AND P <= max), so a NaN also counts as out of range.
    - energy counter unchanged for 10 s while P > 1 kW: fault 3 (F03).
      A working meter's counter rises at least 1 Wh every 3.6 s at 1 kW.
    With a fault, the last good power value is used.
-3. Energy: E = E + P x dt / 3600 (kWh). Highest power, §14a seconds and the
-   valid flag are updated.
+3. Energy: E = E + P x dt / 3600 (kWh). Highest power and the valid flag
+   are updated. The §14a seconds use the signal as it was at the previous
+   call, since that is the state during the second just counted.
 4. Interval change: if seconds / 900 differs from the stored index, the
    finished interval becomes a record (average = E / 0.25 h) and E starts
-   again at 0.
-5. Prediction: P_pred = (E + P x t_rem / 3600) / 0.25, with
-   t_rem = 900 - (seconds MOD 900).
+   again at 0. The new interval is valid unless it is the first after
+   start-up or the clock jumped into it. Missing = seconds MOD
+   900 is the part of the new interval before this call (0 normally).
+5. Prediction: P_pred = (E + P x (t_rem + Missing) / 3600) / 0.25, with
+   t_rem = 900 - (seconds MOD 900). The missing part is counted at the
+   present power.
 
 ## 3. Steps of "LW_Shed" (once per second, after "LW_Interval")
 
@@ -55,18 +63,19 @@ the program was not called for more than 10 s (clock jump, CPU stop), only
    back at once.
 4. Off or Manual mode: each load follows its command (Off: all released,
    Manual: the HMI command), but only after its min on or min off time. End.
-5. Auto mode, max off: a shed load that has been off for its max off time
-   comes back.
+5. Auto mode, max off: if the last action was at least 10 s ago, the shed
+   load with the highest order number that has been off for its max off time
+   (and at least its min off time) comes back. One load per step.
 6. Need: with a good meter value,
    P_need = (P_pred - P_target) x 900 / max(t_rem, 60 s),
    with P_target = 150 - 5 = 145 kW. Without a good value, P_need = 9999 kW
    (fallback: shed everything that may be shed).
-7. If P_need > 0: find the first load in shed order that is not shed,
+7. If P_need > 0.1 kW (rounding band, spec section 6): find the first load in shed order that is not shed,
    answers on Modbus, is not forced on, has been on for its min on time and
    draws at least 0.5 kW (this last check is skipped in fallback). If there
    is none, set NoReserve (F08). If there is one and the last action was at
    least 10 s ago, shed it.
-8. If P_need <= 0: take the load with the highest order number that answers
+8. If P_need <= 0.1 kW: take the load with the highest order number that answers
    on Modbus and is either shed, or still Limited after the signal has ended.
    Room = (P_target - 10 kW - P_pred) x 900 / max(t_rem, 60 s).
    - Shed load: P_back = its nominal power, or 4.2 kW if it is a §14a device

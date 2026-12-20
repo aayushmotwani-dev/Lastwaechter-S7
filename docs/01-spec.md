@@ -64,7 +64,7 @@ HMI. The Python reference uses the same defaults (sim/peak.py, Params).
 | StepDelay_s | 10 s | at most one switching action per 10 s |
 | TRemMin_s | 60 s | floor for the remaining time in the need formula |
 | PUseful_kW | 0.5 kW | a load drawing less is not shed (nothing to gain) |
-| PMin_kW / PMax_kW | -5 / 400 kW | plausible range of the grid power |
+| PMin_kW / PMax_kW | -5 / 400 kW | plausible range of the grid power. With a PV system, set PMin_kW below minus its peak power, otherwise export raises F02 |
 | Frozen_s | 10 s | meter counter stuck this long counts as frozen |
 | Dim_kW | 4.2 kW | §14a minimum per device |
 | WbMax_A / WbDim_A | 16 A / 6 A | wallbox current: normal / while dimmed |
@@ -86,7 +86,9 @@ average ends at the target:
 
 The closer the end of the quarter hour, the more a given excess counts.
 t_remaining is held at 60 s or more so that P_need stays finite in the last
-seconds. docs/03-algorithm.md shows the steps with numbers.
+seconds. If the PLC starts, or its clock jumps, in the middle of a quarter
+hour, E_so_far of the part before is unknown; that part is counted at P_now
+(section 10.1). docs/03-algorithm.md shows the steps with numbers.
 
 ## 6. Shedding order and restoring
 
@@ -106,10 +108,10 @@ last because production stops when the air pressure drops.
 
 Rules:
 
-1. When P_need > 0, the first load in the order is shed that is running,
+1. When P_need > 0.1 kW, the first load in the order is shed that is running,
    answers on Modbus, draws at least PUseful_kW and has been on for at least
    its min on time.
-2. When P_need <= 0, the shed load with the highest order number comes back
+2. When P_need <= 0.1 kW, the shed load with the highest order number comes back
    first, but only if its min off time has passed and the room below the
    target, P_target - Hyst_kW - P_pred (converted like P_need), is at least
    the power the load will draw. This gap of Hyst_kW stops loads from going
@@ -117,14 +119,22 @@ Rules:
 3. A load whose max off time has passed comes back even if the limit is at
    risk. The heat pump and the compressor have limits because comfort and
    air pressure suffer. Another load is shed in the next step if needed.
+   Max off restores also wait for StepDelay_s (one load per step, the most
+   important first) and never come before the min off time.
 4. If the air pressure falls below the minimum (pressure switch opens), the
    compressor comes back at once and is not shed while the pressure is low.
-5. Min on and min off times always apply, in every mode, because they
+5. Min on and min off times apply in every mode, with rule 4 as the only
+   exception, because they
    protect the equipment (compressor motor starts per hour, heat pump
    compressor, charging sessions of the cars).
 6. A wallbox that was held at the dimmed level (section 7) counts as a
    partly shed load after the signal ends. It goes back to full current
    through rule 2, with P_back = 11 - 4.2 = 6.8 kW, one wallbox per step.
+
+The 0.1 kW in rules 1 and 2 is a rounding band. The energy sum is a 32-bit
+Real; at constant power exactly on the target its rounding alone gives a
+P_need of up to 0.07 kW (checked for 5-400 kW). Without the band such noise
+would shed a load at a power that is exactly on the target.
 
 ## 7. §14a EnWG dimming
 
@@ -197,7 +207,7 @@ all three modes.
 | F07 | Limit exceeded | a valid quarter hour closed above Limit_kW | Alarm stays until acknowledged |
 | F08 | No reserve | P_need > 0 and no load left that may be shed | Warning while active |
 | F09 | Air pressure low | pressure switch open | Compressor forced on (info) |
-| F10 | PLC clock not set | year before 2025 | Alarm; quarter hours would not match the meter |
+| F10 | PLC clock not set | system time year before 2025, or the clock cannot be read | Alarm; quarter hours would not match the meter |
 | M01 | §14a dimming active | DI_14aDim = 1 | Message, logged in seconds per interval |
 
 F01-F07 and F10 switch the fault lamp on and open the collective fault relay
@@ -226,7 +236,30 @@ of 96 records (one day) in "LW_Data".Log:
 - number of shed actions
 - seconds with §14a dimming active
 - valid flag: FALSE for the first, incomplete quarter hour after start-up, a
-  meter fault or a clock jump of more than 10 s
+  meter fault, or a clock step of more than 10 s (the quarter hour in which
+  it happens and the one it lands in)
+
+### 10.1 Clock
+
+The quarter hours follow the CPU's system time (UTC, RD_SYS_T), not local
+time. Daylight saving changes therefore do not move the clock; German local
+time differs from UTC by whole hours, so the boundaries are the same as the
+meter's. Index 0 is 00:00-00:15 UTC. The end time in each record is local
+time (RD_LOC_T) for reading on the HMI.
+
+OB1 runs the logic once per change of the clock second, so each call stands
+for one real second, whatever the clock says:
+
+- Clock set back by up to 10 s (NTP correction): the logic stays at the
+  latest time seen until the clock has caught up. Energy is still counted,
+  no quarter hour is closed twice, the record stays valid.
+- Clock set by more than 10 s in either direction: the running quarter hour
+  and the one the clock lands in are marked invalid. If the clock lands in
+  the middle of a quarter hour, the part before it is counted at the present
+  power for the prediction, so the manager does not see a half-empty
+  interval. The same applies to the first quarter hour after start-up.
+- After a step back of more than 10 s the same quarter hour index can occur
+  twice in the log; the end time tells them apart.
 
 The HMI later writes the records to a CSV file.
 

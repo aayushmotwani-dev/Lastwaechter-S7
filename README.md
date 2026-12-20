@@ -14,34 +14,35 @@ everything can be tested without hardware.
 | Part | State |
 |------|-------|
 | Specification, I/O list, algorithm, test plan | written |
-| Python reference logic (sim/peak.py) | done, 29 unit tests pass |
+| Python reference logic (sim/peak.py) | done, 49 unit tests pass |
 | Modbus TCP simulator (sim/modbus_sim.py, sim/plant.py) | done, 12 unit tests pass, tested on localhost only |
-| PLC program (plc/) | written, not compiled yet: TIA Portal is not installed. Reviewed twice line by line against sim/peak.py. |
+| Property and fuzz tests (sim/test_monkey.py) | done, see Tests |
+| PLC program (plc/) | written, not compiled yet: TIA Portal is not installed. Compared line by line with sim/peak.py after each change. |
 | PLCSIM tests (docs/04-test-plan.md) | not run yet |
-| HMI | not started |
-
-Every unit test was checked by breaking the code on purpose once (54 changes
-such as `>=` to `>` or a removed condition); each change made at least one
-test fail, and every test failed for at least one change.
+| HMI (docs/05-hmi.md) | screens specified, not built |
 
 ## Folders
 
     docs/01-spec.md        what the system does: plant, limits, rules, faults
     docs/02-io-list.md     digital I/O, Modbus register map, count check
     docs/03-algorithm.md   the peak-load logic step by step with a worked example
-    docs/04-test-plan.md   29 test cases for PLCSIM against the simulator
+    docs/04-test-plan.md   32 test cases for PLCSIM against the simulator
+    docs/05-hmi.md         WinCC Unified screens, tags, alarm texts, colours
     docs/learn.md          background for readers new to Siemens and Modbus
     sim/peak.py            decision logic in Python, the reference for the SCL
     sim/plant.py           factory model; run it to simulate one day
     sim/modbus_sim.py      Modbus TCP server for four devices (function codes 3, 4, 6, 16)
-    sim/test_*.py          unit tests
+    sim/test_peak.py       unit tests of the logic
+    sim/test_modbus.py     unit tests of the Modbus simulator
+    sim/test_monkey.py     property tests on random days, Modbus fuzzing
     plc/                   SCL, UDT and DB sources for TIA Portal, numbered in import order
 
 ## Running
 
 Python 3.12, standard library only. No packages to install.
 
-    python -m unittest discover sim      # all tests, about 4 s
+    python -m unittest discover sim      # all tests, about 5 s
+    python sim/test_monkey.py            # long property and fuzz run, about 35 s
     python sim/plant.py                  # one simulated day, with and without the manager
     python sim/modbus_sim.py             # Modbus server on 127.0.0.1:5020-5023
     python sim/modbus_sim.py --host 0.0.0.0 --speed 10 --start 07:30
@@ -54,11 +55,84 @@ Output of `python sim/plant.py`:
 
 The simulator reads commands from the console: `meter off`, `meter on`,
 `meter freeze`, `meter run`, `meter bad`, `meter good`, `sub off`, `wb1 off`,
-`wb2 off` (and `on`), `status`, `quit`.
+`wb2 off` (and `on`), `wb1 stuck`, `wb1 free` (same for wb2), `status`,
+`quit`.
 
 Listening on 0.0.0.0 lets PLCSIM reach the simulator. Windows Firewall asks
 once whether Python may accept connections; allow it for private networks
 only.
+
+## Tests
+
+`python -m unittest discover sim` runs 64 tests in about 5 s: 49 for the
+logic (worked example, shedding, §14a, meter checks, clock steps, edge
+cases), 12 for the Modbus simulator and 3 short property and fuzz tests.
+
+`python sim/test_monkey.py` is the long run. For each of the seeds 11, 23,
+37, 41 and 59 it builds a random 50,000 s scenario (random load steps
+including PV export, meter dropouts, frozen and impossible meter values,
+counter resets, stuck and silent wallboxes, §14a signals, some of them on a
+quarter-hour boundary, clock steps of 1 s, 5 s, 1 h and 12 h in both
+directions, random parameters) and runs it three times: Off, Auto, and with
+random mode changes. After every second it checks:
+
+- all values finite
+- no switch before the min on or min off time (the low-pressure restore is
+  the only exception, as in the spec)
+- restores and §14a releases in reverse shed order; at most one Auto action
+  per step delay
+- in fallback: P_need = 9999, no restores except max off, the next load
+  shed as soon as allowed
+- wallbox setpoint 0 or 6-16 A, at most 6 A while dimming, never both
+  raised in the same second
+- heat pump and wallboxes at most 4.2 kW in the plant while dimming
+- SG Ready only 1:0 or 0:0, relays follow the shed flags
+- no quarter hour recorded twice; a valid record has no fault or clock step
+  in it and matches the real energy of the plant
+- a valid Auto quarter hour above the limit only when F08 was on in it
+
+Then it sends 10,000 random and broken Modbus frames per seed to the
+simulator and compares every answer with an independent model of the Modbus
+rules. Runtime about 35 s. Seeds 100-199 were also run once with
+0 violations.
+
+Found and fixed in this round:
+
+1. NaN from the meter passed the range check (F02) and made the energy NaN.
+2. Two loads reaching their max off time together came back in the same
+   second, ignoring the step delay.
+3. A max off time shorter than the min off time restored a load too early.
+4. The quarter hour after a clock jump started as valid although part of it
+   was missing; a clock set back by 5 s over a boundary closed the same
+   quarter hour twice (the earlier fix only covered 1 s).
+5. After a start-up or a clock jump in the middle of a quarter hour the
+   prediction counted the missing part as 0 kW: at 172 kW it said 86 kW and
+   nothing was shed.
+6. A clock step made the logic count up to 10 s in one real second, so min
+   on and min off times could be cut short. Each call now counts 1 s.
+7. At constant power exactly on the target, rounding gave P_need of
+   +0.000000000002 kW (Python) or up to +0.07 kW (Real) and shed a load.
+8. The §14a seconds per quarter hour were off by one at the start of the
+   signal.
+9. The Modbus simulator answered a function code 6 frame of the wrong length
+   with exception 2 instead of 3, and kept a silent connection open forever.
+
+One effect stays: when the manager has run out of loads to shed (F08), loads
+shed earlier can catch up in that quarter hour (a compressor refilling, a
+car charging later). In 17 of the 100 extra seeds such a quarter hour ended
+higher than without the manager, by up to 5.8 kW. The test reports these
+cases instead of failing.
+
+Break check: the code was changed on purpose in 68 ways (such as `>=`
+to `>`, a removed condition, a missing `break`); each change made at least
+one test fail, and every test failed for at least one change.
+
+The SCL matches sim/peak.py line by line, with these intended differences:
+"LW_Shed" has an extra output Target_kW for the HMI; the PLC computes in
+32-bit Real instead of 64-bit floats (covered by the 0.1 kW band); and the
+mapping in OB1 (availability from Modbus faults, sub-meter fallback,
+pressure switch) is not in peak.py but is copied in the PLC model of
+sim/test_monkey.py.
 
 ## Importing the PLC sources (later, with TIA Portal)
 
@@ -101,10 +175,12 @@ Not checked yet (to confirm in the TIA Portal help or by compiling):
    values for TCON_IP_v4 (HW_ANY, CONN_OUC) written as plain numbers.
 5. InterfaceId 64 must match the HW ID of the 1214C G2 PROFINET port
    (device configuration, system constants).
-6. RD_LOC_T: call form `#ret := RD_LOC_T(OUT => #now);` and the meaning of
-   its return value. OB1 treats a negative value (16#8xxx) as an error,
-   skips the per-second logic and sets F10. Local time needs the time zone
-   set in the CPU.
+6. RD_SYS_T and RD_LOC_T: call form `#ret := RD_SYS_T(OUT => #now);` and
+   the meaning of the return value. OB1 treats a negative value (16#8xxx)
+   as an error: for RD_SYS_T it skips the per-second logic and sets F10, for
+   RD_LOC_T it stores the UTC time in the log instead. That RD_SYS_T returns
+   UTC is also to be confirmed. Local time needs the time zone set in the
+   CPU.
 7. TON_TIME as the type of a multi-instance TON in SCL.
 8. Conversions SHL, WORD_TO_DWORD, DWORD_TO_DINT, DWORD_TO_UDINT,
    DINT_TO_REAL, INT_TO_WORD, USINT_TO_DINT, DINT_TO_INT, and MIN/MAX with
@@ -124,6 +200,11 @@ Not checked yet (to confirm in the TIA Portal help or by compiling):
 13. That BUSY of MB_CLIENT stays TRUE until a reply or the receive timeout,
     so LW_Modbus can wait for it before starting the next job.
 14. WORD_TO_INT for the wallbox "current in use" register.
+15. WinCC Unified: the control names in docs/05-hmi.md, and whether a
+    discrete alarm can be triggered by a Bool tag or needs a Word and a bit
+    number.
+16. Rounding of the 32-bit Real energy sum: the 0.1 kW band (spec section 6)
+    is based on a Python model of 32-bit arithmetic, not on the PLC.
 
 ## Facts and sources
 

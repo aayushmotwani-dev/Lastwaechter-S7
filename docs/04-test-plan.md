@@ -12,7 +12,8 @@ Advanced, which come with the trial licence.
   interface.
 - Simulator on the PC: `python sim/modbus_sim.py --host 0.0.0.0 --start 07:30`
   at speed 1, so plant time and PLC time run at the same rate.
-- PLC clock set to the PC time (NTP or set once in the online tools).
+- PLC system time (UTC) set from the PC (NTP or set once in the online
+  tools), and the time zone set in the CPU properties.
 - "LW_Data".Mode = 1 (Auto), "LW_Data".SimWiring = TRUE, parameters at their
   defaults (spec section 4) unless a test says otherwise.
 - Inputs in a SIM table: I0.0 DI_14aDim = 0, I0.1 DI_CompPressOk = 1,
@@ -26,7 +27,9 @@ the simulator shows the plant side (power, applied wallbox current, relay
 states), the watch table the PLC side.
 
 The right column names the unit test in sim/test_peak.py or
-sim/test_modbus.py that checks the same rule in the Python reference.
+sim/test_modbus.py that checks the same rule in the Python reference. On top
+of these, sim/test_monkey.py runs random days with faults and clock steps and
+checks the rules of the spec after every second (README, section Tests).
 
 ## 2. Test cases
 
@@ -41,7 +44,7 @@ sim/test_modbus.py that checks the same rule in the Python reference.
 | T07 | Min on time | Manual mode. Set ManualShed of the heat pump to TRUE, then FALSE after 5 min, then TRUE again at once. | The heat pump goes off, comes back after it has been off 300 s, and goes off again only after it has been on 600 s (watch TState_s). | Shedding.test_min_on_time, Modes.test_manual |
 | T08 | Min off time | Auto mode, Limit_kW = 135 until the heat pump is shed, then Limit_kW = 150 at once. | The heat pump stays off until TState_s = 300 s even though there is room. | Shedding.test_min_off_time |
 | T09 | Hysteresis and restore order | After T03, set Limit_kW back to 150. | Loads come back one at a time, compressor first, wallbox 2 last, at least 10 s apart, each only when the room below 135 kW is at least its nominal power. | Shedding.test_hysteresis, Shedding.test_restore_most_important_first |
-| T10 | Max off time | Limit_kW = 60. Wait 30 min. | The compressor comes back after 600 s off, the heat pump after 1800 s, even though Need_kW > 0. Each goes off again after its min on time. | Shedding.test_max_off_time |
+| T10 | Max off time | Limit_kW = 60. Wait 30 min. | The compressor comes back after 600 s off, the heat pump after 1800 s, even though Need_kW > 0, each at least 10 s after the last action. Each goes off again after its min on time. | Shedding.test_max_off_time, EdgeCases.test_max_off_one_load_per_step |
 | T11 | Low air pressure | With the compressor shed, set I0.1 = 0. | Compressor released at once (Q0.0 = 0, sim block=0), F09 on, it is not shed again while I0.1 = 0. | Shedding.test_force_on |
 | T12 | §14a dimming | Mode Auto, both cars charging. Set I0.0 = 1 for 5 min, then 0. | Simulator: both wallboxes 6 A, about 4.1 kW each; heat pump 4.2 kW; dim=1. Q0.3 on, M01 on. The interval record shows Dim_s = 300 (or split over two records). After I0.0 = 0 the wallboxes go back to 16 A one at a time, at least 10 s apart, and only when there is room (T29). | Dimming14a.test_outputs, DimmingEnds.test_release_one_at_a_time |
 | T13 | §14a in Off and Manual | Repeat T12 in Mode 0 and Mode 2. | Same wallbox limits in both modes. After I0.0 = 0 both go back to 16 A at once. | Dimming14a.test_outputs, DimmingEnds.test_off_mode_releases_at_once |
@@ -54,16 +57,22 @@ sim/test_modbus.py that checks the same rule in the Python reference.
 | T20 | Mode Off | Shed loads with a low limit, then set Mode = 0. | Each shed load comes back once its min off time has passed. Nothing is shed in Off. | Modes.test_off_restores_after_min_off |
 | T21 | Interval record | Run across two quarter-hour boundaries. | First record after start-up: Valid = FALSE. Second: Valid = TRUE, Energy_kWh = PAvg_kW x 0.25, PAvg_kW within 1 % of the average of the simulator's grid power over the same 15 min, ShedEvents = ShedCount difference. | IntervalRecord.test_records |
 | T22 | Limit exceeded alarm | Mode 0, Limit_kW = 100, wait for a quarter hour to close. | F07 on, Q0.5 on, Q0.6 off. Stays on until I0.2 is pressed. | Day.test_manager_keeps_the_limit (opposite case) |
-| T23 | Midnight | Set the PLC clock to 23:44:00. Wait until 00:00:30. | The record closed at 23:45 is invalid because of the clock jump. The record with Index = 95 (23:45-00:00) is valid, and the next interval has index 0. | IntervalRecord.test_midnight |
+| T23 | Midnight | Set the PLC system time to 23:44:00 UTC. Wait until 00:00:30 UTC. | The record closed at 23:45 is invalid because of the clock jump. The record with Index = 95 (23:45-00:00) is valid, and the next interval has index 0. | IntervalRecord.test_midnight |
 | T24 | One hour in Auto | Simulator `--start 07:30`, Auto, defaults. Run 1 h. | No valid record above 150 kW. Compare with the Python day run (`python sim/plant.py`), which gives about 141 kW as the highest average in Auto. | Day.test_manager_keeps_the_limit |
 | T25 | PLC stop | Stop the PLCSIM CPU while loads are shed. | All Q outputs 0: compressor and heat pump released, collective fault relay de-energised. The simulator shows 6 A on both wallboxes after 30 s. | (wiring rule, spec section 7) |
 | T26 | Wallbox ignores setpoint | Sim: `wb1 stuck`. Shed wallbox 1 (Limit_kW = 135). Then `wb1 free`. | The simulator keeps the old current in use on wallbox 1 (16 A, after 30 s its 6 A fallback) while the setpoint is 0 A. After about 5 s F05 is on and Loads[2].Available = FALSE. After `wb1 free` the setpoint is taken over and F05 clears. | OverTcp.test_stuck_wallbox_keeps_old_current |
 | T27 | Silent device does not delay the meter | Sim: `wb1 off` and `wb2 off`. Watch F01 and ErrorCount for 2 min. | F05 and F06 on, F01 stays off. ErrorCount rises by about one per wallbox read slot. If F01 trips, measure the time between two meter reads (connection timeout of MB_CLIENT) and note it. | (Modbus FB, no unit test) |
 | T28 | Clock stepped back | At hh:14:59 set the PLC clock back by 1 s, twice in a row, across the quarter-hour boundary. | One record for the quarter hour, not two. Energy_kWh matches PAvg_kW x 0.25. | IntervalRecord.test_clock_stepped_back |
 | T29 | §14a end with little room | Mode Auto, both cars charging, Limit_kW so that the room below 135 kW is about 5 kW. I0.0 = 1 for 1 min, then 0. | Both wallboxes stay at 6 A after I0.0 = 0, since 6.8 kW of room is needed per wallbox. Raise Limit_kW: wallbox 1 goes to 16 A first, wallbox 2 at least 10 s later. | DimmingEnds.test_stays_dimmed_without_room, DimmingEnds.test_shed_and_limited_comes_back_dimmed |
+| T30 | Clock jump of one hour | At about hh:07 set the PLC system time 1 h ahead. | The record of the running quarter hour and the one after the jump are invalid; the next one is valid. Right after the jump Pred_kW is close to GridP_kW, not half of it. | ClockEdges.test_jump_forward_one_hour, ClockEdges.test_jump_back_one_hour |
+| T31 | Restart in a quarter hour | Limit_kW = 135. At about hh:07:30 switch the PLCSIM CPU to STOP and back to RUN. | After the restart Pred_kW is close to GridP_kW and shedding starts within 10 s. The first record is invalid. | ClockEdges.test_start_in_the_middle_predicts_the_present_power |
+| T32 | Daylight saving change | In the CPU properties set the start of daylight saving to today's weekday and week, at the next full hour. Run over that hour. | Index runs on without a gap (UTC) and all records are valid. EndTime jumps by 1 h. | (UTC clock, spec section 10.1) |
 
 ## 3. Not covered here
 
 - Real Modbus devices, cable faults and network load.
 - Timing of MB_CLIENT under load (cycle time with four connections).
 - The HMI.
+- PV export and powers exactly on the target or the hysteresis edge: the
+  plant model has no PV and cannot hold a power to 0.01 kW. These are covered
+  by MeterEdges.test_pv_export and the EdgeCases tests only.
