@@ -12,6 +12,8 @@ from dataclasses import dataclass
 INTERVAL_S = 900          # billing interval: fixed quarter hour on the clock
 BIG_S = 1_000_000         # "long ago" for timers at start-up
 NEED_BLIND_KW = 9999.0    # shed request while the grid meter value is unusable
+NEED_EPS_KW = 0.1         # Real (32-bit) rounding of the energy sum gives up to
+                          # 0.07 kW of need at constant power on the target
 
 MODE_OFF, MODE_AUTO, MODE_MANUAL = 0, 1, 2
 F_NONE, F_METER_COMM, F_METER_RANGE, F_METER_FROZEN = 0, 1, 2, 3
@@ -73,6 +75,8 @@ class Interval:               # mirrors the static part of FB "LW_Interval"
     p_last_kw: float = 0.0
     e_prev_wh: int = 0
     e_same_s: int = 0
+    dim_prev: bool = False
+    missing_s: int = 0        # seconds of the running interval before it was observed
     # outputs
     dt_s: int = 0
     elapsed_s: int = 0
@@ -85,12 +89,19 @@ def interval_step(iv, par, tod_s, p_kw, energy_wh, comm_fault, dim14a, shed_coun
 
     Returns the record of the interval that just closed, or None.
     """
-    # Time since last call
-    dt_raw = 0 if iv.prev_tod < 0 else (tod_s - iv.prev_tod + 86400) % 86400
+    # Clock. OB1 calls this once per change of the clock second, so one real
+    # second has passed since the last call, whatever the clock now says.
+    first = iv.prev_tod < 0
+    step = 0 if first else (tod_s - iv.prev_tod + 86400) % 86400
+    # set back by up to 10 s (or not moved): stay at the latest time seen until
+    # the clock has caught up, so no quarter hour is closed twice
+    hold = not first and (step == 0 or step >= 86400 - 10)
+    # set by more than 10 s either way: the running interval is no longer complete
+    jump = not first and 10 < step < 86400 - 10
+    if hold:
+        tod_s = iv.prev_tod
     iv.prev_tod = tod_s
-    # more than 12 h "forward" means the clock was stepped back (NTP): no time passed
-    back = dt_raw > 43200
-    iv.dt_s = 0 if back else min(dt_raw, 10)
+    iv.dt_s = 0 if first else 1
 
     # Meter value check. A working meter's energy counter rises at least 1 Wh
     # every 3.6 s while more than 1 kW flows.
@@ -101,7 +112,7 @@ def interval_step(iv, par, tod_s, p_kw, energy_wh, comm_fault, dim14a, shed_coun
     iv.e_prev_wh = energy_wh
     if comm_fault:
         iv.fault = F_METER_COMM
-    elif p_kw < par.p_min_kw or p_kw > par.p_max_kw:
+    elif not par.p_min_kw <= p_kw <= par.p_max_kw:    # also catches NaN
         iv.fault = F_METER_RANGE
     elif iv.e_same_s >= par.frozen_s:
         iv.fault = F_METER_FROZEN
@@ -115,15 +126,16 @@ def interval_step(iv, par, tod_s, p_kw, energy_wh, comm_fault, dim14a, shed_coun
     if iv.index >= 0:
         iv.energy_kwh += p * iv.dt_s / 3600.0
         iv.p_max_kw = max(iv.p_max_kw, p)
-        if dim14a:
+        if iv.dim_prev:                 # the signal as it was during that second
             iv.dim_s += iv.dt_s
-        if iv.fault != F_NONE or dt_raw > 10:
+        if iv.fault != F_NONE or jump:
             iv.valid = False
+    iv.dim_prev = dim14a
 
     # Interval change on the clock quarter hour
     record = None
     idx = tod_s // INTERVAL_S
-    if idx != iv.index and not back:
+    if idx != iv.index:
         if iv.index >= 0:
             record = {
                 "index": iv.index,
@@ -134,8 +146,11 @@ def interval_step(iv, par, tod_s, p_kw, energy_wh, comm_fault, dim14a, shed_coun
                 "dim_s": iv.dim_s,
                 "valid": iv.valid,
             }
-        # the first interval after start-up is incomplete
-        iv.valid = iv.index >= 0
+        # complete unless this is the first interval after start-up or the
+        # clock jumped into it (steps of up to 10 s cross one boundary at most)
+        iv.valid = iv.index >= 0 and not jump
+        # the part before the first call is counted at the present power
+        iv.missing_s = tod_s % INTERVAL_S
         iv.index = idx
         iv.energy_kwh = 0.0
         iv.p_max_kw = 0.0
@@ -145,7 +160,7 @@ def interval_step(iv, par, tod_s, p_kw, energy_wh, comm_fault, dim14a, shed_coun
     # Prediction of the interval average
     iv.elapsed_s = tod_s % INTERVAL_S
     t_rem = INTERVAL_S - iv.elapsed_s
-    iv.pred_kw = (iv.energy_kwh + p * t_rem / 3600.0) / 0.25
+    iv.pred_kw = (iv.energy_kwh + p * (t_rem + iv.missing_s) / 3600.0) / 0.25
     return record
 
 
@@ -198,10 +213,13 @@ def shed_step(sh, loads, par, pred_kw, elapsed_s, meter_ok, mode, dim14a, dt_s):
                 _switch(sh, ld, False)
         return
 
-    # Auto: restore after the longest allowed off time
-    for ld in loads:
-        if ld.shed and ld.max_off_s > 0 and ld.t_state_s >= ld.max_off_s:
-            _switch(sh, ld, False)
+    # Auto: restore after the longest allowed off time, one load per step delay
+    if sh.t_action_s >= par.step_delay_s:
+        for ld in reversed(loads):
+            if (ld.shed and ld.max_off_s > 0 and ld.t_state_s >= ld.max_off_s
+                    and ld.t_state_s >= ld.min_off_s):
+                _switch(sh, ld, False)
+                break
 
     # Auto: power to take off now so that the interval average meets the target
     t_rem = max(INTERVAL_S - elapsed_s, par.t_rem_min_s)
@@ -211,7 +229,7 @@ def shed_step(sh, loads, par, pred_kw, elapsed_s, meter_ok, mode, dim14a, dt_s):
     else:
         sh.need_kw = NEED_BLIND_KW
 
-    if sh.need_kw > 0.0:
+    if sh.need_kw > NEED_EPS_KW:
         # Auto: shed the first load in order that may go off and draws power
         cand = None
         for ld in loads:
