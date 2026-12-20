@@ -1,0 +1,118 @@
+DATA_BLOCK "LW_Data"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+NON_RETAIN
+//Parameters, load table, interval log and alarms. Read and written by the HMI.
+   VAR
+      Par : "LW_typeParams";
+      Mode : Int := 1;   // 0 Off, 1 Auto, 2 Manual
+      SimWiring : Bool := TRUE;   // PLCSIM test: send the output word to the simulator
+      Loads : Array[1..4] of "LW_typeLoad";   // shed order: 1 is shed first
+      Log : Array[0..95] of "LW_typeRecord";   // ring buffer, one day of quarter hours
+      LogNext : Int;
+      LastTod : DInt := -1;
+      Wb1Set_A : Int;
+      Wb2Set_A : Int;
+      SimOutWord : Word;
+      Alarm : Struct
+         F01_MeterComm : Bool;
+         F02_MeterRange : Bool;
+         F03_MeterFrozen : Bool;
+         F04_SubComm : Bool;
+         F05_Wb1Comm : Bool;
+         F06_Wb2Comm : Bool;
+         F07_LimitExceeded : Bool;   // latched until acknowledged
+         F08_NoReserve : Bool;
+         F09_CompForcedOn : Bool;
+         F10_ClockNotSet : Bool;
+         M01_Dim14a : Bool;
+      END_STRUCT;
+   END_VAR
+
+
+BEGIN
+   Loads[1].Name := 'Wallbox 2';
+   Loads[1].PNom_kW := 11.0;
+   Loads[1].MinOn_s := 120;
+   Loads[1].MinOff_s := 60;
+   Loads[1].MaxOff_s := 0;
+   Loads[1].Is14a := TRUE;
+   Loads[2].Name := 'Wallbox 1';
+   Loads[2].PNom_kW := 11.0;
+   Loads[2].MinOn_s := 120;
+   Loads[2].MinOff_s := 60;
+   Loads[2].MaxOff_s := 0;
+   Loads[2].Is14a := TRUE;
+   Loads[3].Name := 'Heat pump';
+   Loads[3].PNom_kW := 9.0;
+   Loads[3].MinOn_s := 600;
+   Loads[3].MinOff_s := 300;
+   Loads[3].MaxOff_s := 1800;
+   Loads[3].Is14a := TRUE;
+   Loads[4].Name := 'Compressor';
+   Loads[4].PNom_kW := 22.0;
+   Loads[4].MinOn_s := 300;
+   Loads[4].MinOff_s := 60;
+   Loads[4].MaxOff_s := 600;
+   Loads[4].Is14a := FALSE;
+
+END_DATA_BLOCK
+
+DATA_BLOCK "LW_Comm"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+NON_RETAIN
+//Modbus TCP connections and data buffers. Example addresses: simulator PC at
+//192.168.0.10, ports 5020-5023. A real plant uses one IP per device and port 502.
+   VAR
+      Conn : Array[1..4] of TCON_IP_v4;   // 1 meter, 2 sub-meter, 3 wallbox 1, 4 wallbox 2
+      BufMeter : Array[0..9] of Word;
+      BufSub : Array[0..9] of Word;
+      BufWb1 : Array[0..9] of Word;
+      BufWb2 : Array[0..9] of Word;
+   END_VAR
+
+
+BEGIN
+   Conn[1].InterfaceId := 64;
+   Conn[1].ID := 1;
+   Conn[1].ConnectionType := 16#0B;
+   Conn[1].ActiveEstablished := TRUE;
+   Conn[1].RemoteAddress.ADDR[1] := 16#C0;
+   Conn[1].RemoteAddress.ADDR[2] := 16#A8;
+   Conn[1].RemoteAddress.ADDR[3] := 16#00;
+   Conn[1].RemoteAddress.ADDR[4] := 16#0A;
+   Conn[1].RemotePort := 5020;
+   Conn[1].LocalPort := 0;
+   Conn[2].InterfaceId := 64;
+   Conn[2].ID := 2;
+   Conn[2].ConnectionType := 16#0B;
+   Conn[2].ActiveEstablished := TRUE;
+   Conn[2].RemoteAddress.ADDR[1] := 16#C0;
+   Conn[2].RemoteAddress.ADDR[2] := 16#A8;
+   Conn[2].RemoteAddress.ADDR[3] := 16#00;
+   Conn[2].RemoteAddress.ADDR[4] := 16#0A;
+   Conn[2].RemotePort := 5021;
+   Conn[2].LocalPort := 0;
+   Conn[3].InterfaceId := 64;
+   Conn[3].ID := 3;
+   Conn[3].ConnectionType := 16#0B;
+   Conn[3].ActiveEstablished := TRUE;
+   Conn[3].RemoteAddress.ADDR[1] := 16#C0;
+   Conn[3].RemoteAddress.ADDR[2] := 16#A8;
+   Conn[3].RemoteAddress.ADDR[3] := 16#00;
+   Conn[3].RemoteAddress.ADDR[4] := 16#0A;
+   Conn[3].RemotePort := 5022;
+   Conn[3].LocalPort := 0;
+   Conn[4].InterfaceId := 64;
+   Conn[4].ID := 4;
+   Conn[4].ConnectionType := 16#0B;
+   Conn[4].ActiveEstablished := TRUE;
+   Conn[4].RemoteAddress.ADDR[1] := 16#C0;
+   Conn[4].RemoteAddress.ADDR[2] := 16#A8;
+   Conn[4].RemoteAddress.ADDR[3] := 16#00;
+   Conn[4].RemoteAddress.ADDR[4] := 16#0A;
+   Conn[4].RemotePort := 5023;
+   Conn[4].LocalPort := 0;
+
+END_DATA_BLOCK

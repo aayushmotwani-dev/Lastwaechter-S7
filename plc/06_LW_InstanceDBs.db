@@ -1,0 +1,29 @@
+DATA_BLOCK "LW_Interval_DB"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+NON_RETAIN
+"LW_Interval"
+
+BEGIN
+
+END_DATA_BLOCK
+
+DATA_BLOCK "LW_Shed_DB"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+NON_RETAIN
+"LW_Shed"
+
+BEGIN
+
+END_DATA_BLOCK
+
+DATA_BLOCK "LW_Modbus_DB"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+NON_RETAIN
+"LW_Modbus"
+
+BEGIN
+
+END_DATA_BLOCK

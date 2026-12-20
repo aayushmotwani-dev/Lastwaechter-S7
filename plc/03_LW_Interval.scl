@@ -1,0 +1,125 @@
+FUNCTION_BLOCK "LW_Interval"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+// Meter check, energy of the running quarter hour and its predicted average.
+// Call once per clock second. Reference: sim/peak.py, interval_step().
+   VAR_INPUT
+      Tod_s : DInt;   // local time of day in seconds, 0..86399
+      P_kW : Real;   // grid power from the meter
+      Energy_Wh : UDInt;   // grid meter energy counter
+      CommFault : Bool;   // meter does not answer
+      Dim14a : Bool;   // control box signal active
+      ShedCount : DInt;   // running total from "LW_Shed"
+      Par : "LW_typeParams";
+   END_VAR
+
+   VAR_OUTPUT
+      Dt_s : DInt;
+      Elapsed_s : DInt;
+      Pred_kW : Real;
+      Fault : Int;   // 0 ok, 1 no answer, 2 out of range, 3 frozen
+      MeterOk : Bool;
+      NewRecord : Bool;   // TRUE for one call when an interval has closed
+      Record : "LW_typeRecord";
+   END_VAR
+
+   VAR
+      PrevTod : DInt := -1;
+      Index : DInt := -1;
+      Energy_kWh : Real;
+      PMax_kW : Real;
+      ShedAtStart : DInt;
+      Dim_s : DInt;
+      Valid : Bool;
+      PLast_kW : Real;
+      EPrev_Wh : UDInt;
+      ESame_s : DInt;
+   END_VAR
+
+   VAR_TEMP
+      dtRaw : DInt;
+      p : Real;
+      idx : DInt;
+      tRem : DInt;
+   END_VAR
+
+
+BEGIN
+	REGION Time since last call
+	    IF #PrevTod < 0 THEN
+	        #dtRaw := 0;
+	    ELSE
+	        #dtRaw := (#Tod_s - #PrevTod + 86400) MOD 86400;
+	    END_IF;
+	    #PrevTod := #Tod_s;
+	    #Dt_s := MIN(IN1 := #dtRaw, IN2 := 10);
+	END_REGION
+
+	REGION Meter value check
+	    // A working meter's counter rises at least 1 Wh every 3.6 s above 1 kW.
+	    IF #Energy_Wh = #EPrev_Wh AND #P_kW > 1.0 THEN
+	        #ESame_s := #ESame_s + #Dt_s;
+	    ELSE
+	        #ESame_s := 0;
+	    END_IF;
+	    #EPrev_Wh := #Energy_Wh;
+	    IF #CommFault THEN
+	        #Fault := 1;
+	    ELSIF #P_kW < #Par.PMin_kW OR #P_kW > #Par.PMax_kW THEN
+	        #Fault := 2;
+	    ELSIF #ESame_s >= #Par.Frozen_s THEN
+	        #Fault := 3;
+	    ELSE
+	        #Fault := 0;
+	    END_IF;
+	    #MeterOk := #Fault = 0;
+	    IF #MeterOk THEN
+	        #PLast_kW := #P_kW;
+	    END_IF;
+	    #p := #PLast_kW;
+	END_REGION
+
+	REGION Integrate the last second(s) into the running interval
+	    IF #Index >= 0 THEN
+	        #Energy_kWh := #Energy_kWh + #p * DINT_TO_REAL(#Dt_s) / 3600.0;
+	        #PMax_kW := MAX(IN1 := #PMax_kW, IN2 := #p);
+	        IF #Dim14a THEN
+	            #Dim_s := #Dim_s + #Dt_s;
+	        END_IF;
+	        IF #Fault <> 0 OR #dtRaw > 10 THEN
+	            #Valid := FALSE;
+	        END_IF;
+	    END_IF;
+	END_REGION
+
+	REGION Interval change on the clock quarter hour
+	    #NewRecord := FALSE;
+	    #idx := #Tod_s / 900;
+	    IF #idx <> #Index THEN
+	        IF #Index >= 0 THEN
+	            #Record.Index := DINT_TO_INT(#Index);
+	            #Record.Energy_kWh := #Energy_kWh;
+	            #Record.PAvg_kW := #Energy_kWh / 0.25;
+	            #Record.PMax_kW := #PMax_kW;
+	            #Record.ShedEvents := #ShedCount - #ShedAtStart;
+	            #Record.Dim_s := #Dim_s;
+	            #Record.Valid := #Valid;
+	            #NewRecord := TRUE;
+	        END_IF;
+	        // the first interval after start-up is incomplete
+	        #Valid := #Index >= 0;
+	        #Index := #idx;
+	        #Energy_kWh := 0.0;
+	        #PMax_kW := 0.0;
+	        #ShedAtStart := #ShedCount;
+	        #Dim_s := 0;
+	    END_IF;
+	END_REGION
+
+	REGION Prediction of the interval average
+	    #Elapsed_s := #Tod_s MOD 900;
+	    #tRem := 900 - #Elapsed_s;
+	    #Pred_kW := (#Energy_kWh + #p * DINT_TO_REAL(#tRem) / 3600.0) / 0.25;
+	END_REGION
+
+END_FUNCTION_BLOCK

@@ -1,0 +1,52 @@
+TYPE "LW_typeParams"
+VERSION : 0.1
+   STRUCT
+      Limit_kW : Real := 150.0;   // peak limit for the 15-min average
+      Margin_kW : Real := 5.0;   // control target = limit - margin
+      Hyst_kW : Real := 10.0;   // restore only with this much room below the target
+      StepDelay_s : DInt := 10;   // wait between two switching actions
+      TRemMin_s : DInt := 60;   // floor for the remaining time in the need formula
+      PUseful_kW : Real := 0.5;   // a load drawing less is not worth shedding
+      PMin_kW : Real := -5.0;   // plausible range of the grid power
+      PMax_kW : Real := 400.0;
+      Frozen_s : DInt := 10;   // energy counter stuck this long -> meter frozen
+      Dim_kW : Real := 4.2;   // §14a EnWG minimum per device
+      WbMax_A : Int := 16;
+      WbDim_A : Int := 6;   // 3 x 230 V x 6 A = 4.14 kW, below 4.2 kW
+   END_STRUCT;
+
+END_TYPE
+
+TYPE "LW_typeLoad"
+VERSION : 0.1
+   STRUCT
+      Name : String[16];
+      PNom_kW : Real;   // power drawn when running, used to judge a restore
+      MinOn_s : DInt;
+      MinOff_s : DInt;
+      MaxOff_s : DInt;   // 0 = no limit
+      Is14a : Bool;   // controllable consumer under §14a EnWG
+      PAct_kW : Real;   // measured by the sub-meter or the wallbox
+      Available : Bool := TRUE;   // device answers on Modbus
+      ForceOn : Bool;   // process needs the load now (air pressure low)
+      ManualShed : Bool;   // HMI command, used in Manual mode
+      Shed : Bool;   // result: TRUE = load is shed
+      TState_s : DInt := 1000000;   // seconds since the last switch
+   END_STRUCT;
+
+END_TYPE
+
+TYPE "LW_typeRecord"
+VERSION : 0.1
+   STRUCT
+      Index : Int;   // quarter hour of the day, 0 = 00:00-00:15
+      Energy_kWh : Real;
+      PAvg_kW : Real;
+      PMax_kW : Real;   // highest 1-s value
+      ShedEvents : DInt;
+      Dim_s : DInt;   // seconds with the §14a signal active
+      Valid : Bool;   // FALSE: incomplete or meter fault during the interval
+      EndTime : DTL;   // local time when the record was stored
+   END_STRUCT;
+
+END_TYPE

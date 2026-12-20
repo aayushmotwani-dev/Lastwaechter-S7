@@ -1,0 +1,201 @@
+FUNCTION_BLOCK "LW_Modbus"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+// Polls four Modbus TCP devices with MB_CLIENT, one request at a time, round robin.
+// Register map: docs/02-io-list.md section 4 (example map of the simulator).
+// Connection data and buffers are in the global DB "LW_Comm".
+// MB_MODE 104/106 = function code 4/6 with 0-based register address (MB_MODE 101-116).
+   VAR_INPUT
+      SimWiring : Bool;   // also write OutWord to the simulator (job 7)
+      OutWord : Word;
+      Wb1Set_A : Int;
+      Wb2Set_A : Int;
+   END_VAR
+
+   VAR_OUTPUT
+      GridP_kW : Real;
+      GridE_Wh : UDInt;
+      HpP_kW : Real;
+      CompP_kW : Real;
+      Wb1P_kW : Real;
+      Wb2P_kW : Real;
+      MeterFault : Bool;   // no good read for 5 s
+      SubFault : Bool;
+      Wb1Fault : Bool;
+      Wb2Fault : Bool;
+      LastStatus : Word;   // STATUS of the last failed or timed-out request
+      ErrorCount : UDInt;
+   END_VAR
+
+   VAR
+      Job : Int := 1;
+      Req : Bool;
+      Gap : Bool;
+      Client1 : MB_CLIENT;   // grid meter
+      Client2 : MB_CLIENT;   // sub-meter
+      Client3 : MB_CLIENT;   // wallbox 1
+      Client4 : MB_CLIENT;   // wallbox 2
+      TJob : TON_TIME;
+      TAgeMeter : TON_TIME;
+      TAgeSub : TON_TIME;
+      TAgeWb1 : TON_TIME;
+      TAgeWb2 : TON_TIME;
+   END_VAR
+
+   VAR_TEMP
+      dev : Int;
+      mode : USInt;
+      addr : UDInt;
+      len : UInt;
+      done : Bool;
+      err : Bool;
+      status : Word;
+      okMeter : Bool;
+      okSub : Bool;
+      okWb1 : Bool;
+      okWb2 : Bool;
+   END_VAR
+
+   VAR CONSTANT
+      N_JOBS : Int := 7;
+   END_VAR
+
+
+BEGIN
+	REGION Select the job
+	    // 1 meter read, 2 sub-meter read, 3 wallbox 1 read, 4 wallbox 1 write,
+	    // 5 wallbox 2 read, 6 wallbox 2 write, 7 simulator wiring word write
+	    CASE #Job OF
+	        1:
+	            #dev := 1; #mode := 104; #addr := 0; #len := 5;
+	        2:
+	            #dev := 2; #mode := 104; #addr := 0; #len := 4;
+	        3:
+	            #dev := 3; #mode := 104; #addr := 0; #len := 4;
+	        4:
+	            #dev := 3; #mode := 106; #addr := 0; #len := 1;
+	        5:
+	            #dev := 4; #mode := 104; #addr := 0; #len := 4;
+	        6:
+	            #dev := 4; #mode := 106; #addr := 0; #len := 1;
+	        ELSE
+	            #dev := 2; #mode := 106; #addr := 0; #len := 1;
+	    END_CASE;
+
+	    // REQ is level-controlled: one call with REQ = FALSE between two jobs,
+	    // so a client never sees REQ stay TRUE from one job into the next
+	    IF #Gap THEN
+	        #Gap := FALSE;
+	    ELSIF NOT #Req THEN
+	        CASE #Job OF
+	            4:
+	                "LW_Comm".BufWb1[0] := INT_TO_WORD(#Wb1Set_A);
+	            6:
+	                "LW_Comm".BufWb2[0] := INT_TO_WORD(#Wb2Set_A);
+	            7:
+	                "LW_Comm".BufSub[0] := #OutWord;
+	        END_CASE;
+	        #Req := TRUE;
+	    END_IF;
+	END_REGION
+
+	REGION Call all clients every cycle, only the active one gets REQ
+	    #Client1(REQ := #Req AND #dev = 1,
+	             DISCONNECT := FALSE,
+	             MB_MODE := #mode,
+	             MB_DATA_ADDR := #addr,
+	             MB_DATA_LEN := #len,
+	             MB_DATA_PTR := "LW_Comm".BufMeter,
+	             CONNECT := "LW_Comm".Conn[1]);
+	    #Client2(REQ := #Req AND #dev = 2,
+	             DISCONNECT := FALSE,
+	             MB_MODE := #mode,
+	             MB_DATA_ADDR := #addr,
+	             MB_DATA_LEN := #len,
+	             MB_DATA_PTR := "LW_Comm".BufSub,
+	             CONNECT := "LW_Comm".Conn[2]);
+	    #Client3(REQ := #Req AND #dev = 3,
+	             DISCONNECT := FALSE,
+	             MB_MODE := #mode,
+	             MB_DATA_ADDR := #addr,
+	             MB_DATA_LEN := #len,
+	             MB_DATA_PTR := "LW_Comm".BufWb1,
+	             CONNECT := "LW_Comm".Conn[3]);
+	    #Client4(REQ := #Req AND #dev = 4,
+	             DISCONNECT := FALSE,
+	             MB_MODE := #mode,
+	             MB_DATA_ADDR := #addr,
+	             MB_DATA_LEN := #len,
+	             MB_DATA_PTR := "LW_Comm".BufWb2,
+	             CONNECT := "LW_Comm".Conn[4]);
+	END_REGION
+
+	REGION Result of the active job
+	    CASE #dev OF
+	        1:
+	            #done := #Client1.DONE; #err := #Client1.ERROR; #status := #Client1.STATUS;
+	        2:
+	            #done := #Client2.DONE; #err := #Client2.ERROR; #status := #Client2.STATUS;
+	        3:
+	            #done := #Client3.DONE; #err := #Client3.ERROR; #status := #Client3.STATUS;
+	        ELSE
+	            #done := #Client4.DONE; #err := #Client4.ERROR; #status := #Client4.STATUS;
+	    END_CASE;
+	    // watchdog above the client's own timeout
+	    #TJob(IN := #Req, PT := T#3S);
+
+	    #okMeter := FALSE;
+	    #okSub := FALSE;
+	    #okWb1 := FALSE;
+	    #okWb2 := FALSE;
+	    IF #Req AND (#done OR #err OR #TJob.Q) THEN
+	        IF #done THEN
+	            // 32-bit values: high word first
+	            CASE #Job OF
+	                1:
+	                    #GridP_kW := DINT_TO_REAL(DWORD_TO_DINT(SHL(IN := WORD_TO_DWORD("LW_Comm".BufMeter[0]), N := 16)
+	                                 OR WORD_TO_DWORD("LW_Comm".BufMeter[1]))) / 1000.0;
+	                    #GridE_Wh := DWORD_TO_UDINT(SHL(IN := WORD_TO_DWORD("LW_Comm".BufMeter[2]), N := 16)
+	                                 OR WORD_TO_DWORD("LW_Comm".BufMeter[3]));
+	                    #okMeter := TRUE;
+	                2:
+	                    #HpP_kW := DINT_TO_REAL(DWORD_TO_DINT(SHL(IN := WORD_TO_DWORD("LW_Comm".BufSub[0]), N := 16)
+	                               OR WORD_TO_DWORD("LW_Comm".BufSub[1]))) / 1000.0;
+	                    #CompP_kW := DINT_TO_REAL(DWORD_TO_DINT(SHL(IN := WORD_TO_DWORD("LW_Comm".BufSub[2]), N := 16)
+	                                 OR WORD_TO_DWORD("LW_Comm".BufSub[3]))) / 1000.0;
+	                    #okSub := TRUE;
+	                3:
+	                    #Wb1P_kW := DINT_TO_REAL(DWORD_TO_DINT(SHL(IN := WORD_TO_DWORD("LW_Comm".BufWb1[0]), N := 16)
+	                                OR WORD_TO_DWORD("LW_Comm".BufWb1[1]))) / 1000.0;
+	                    #okWb1 := TRUE;
+	                5:
+	                    #Wb2P_kW := DINT_TO_REAL(DWORD_TO_DINT(SHL(IN := WORD_TO_DWORD("LW_Comm".BufWb2[0]), N := 16)
+	                                OR WORD_TO_DWORD("LW_Comm".BufWb2[1]))) / 1000.0;
+	                    #okWb2 := TRUE;
+	            END_CASE;
+	        ELSE
+	            #LastStatus := #status;
+	            #ErrorCount := #ErrorCount + 1;
+	        END_IF;
+	        #Req := FALSE;
+	        #Gap := TRUE;
+	        #Job := #Job MOD #N_JOBS + 1;
+	        IF #Job = 7 AND NOT #SimWiring THEN
+	            #Job := 1;
+	        END_IF;
+	    END_IF;
+	END_REGION
+
+	REGION Communication faults: no good read for 5 s
+	    // IN = FALSE for one call after a good read restarts the timer
+	    #TAgeMeter(IN := NOT #okMeter, PT := T#5S);
+	    #TAgeSub(IN := NOT #okSub, PT := T#5S);
+	    #TAgeWb1(IN := NOT #okWb1, PT := T#5S);
+	    #TAgeWb2(IN := NOT #okWb2, PT := T#5S);
+	    #MeterFault := #TAgeMeter.Q;
+	    #SubFault := #TAgeSub.Q;
+	    #Wb1Fault := #TAgeWb1.Q;
+	    #Wb2Fault := #TAgeWb2.Q;
+	END_REGION
+
+END_FUNCTION_BLOCK
