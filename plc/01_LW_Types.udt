@@ -48,7 +48,7 @@ VERSION : 0.1
       ShedEvents : DInt;
       Dim_s : DInt;   // seconds with the §14a signal active
       Valid : Bool;   // FALSE: incomplete or meter fault during the interval
-      EndTime : DTL;   // local time when the record was stored
+      EndTime : DTL;   // local time when the record was stored (UTC if local time fails)
    END_STRUCT;
 
 END_TYPE

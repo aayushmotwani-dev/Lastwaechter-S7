@@ -4,7 +4,7 @@ VERSION : 0.1
 // Meter check, energy of the running quarter hour and its predicted average.
 // Call once per clock second. Reference: sim/peak.py, interval_step().
    VAR_INPUT
-      Tod_s : DInt;   // local time of day in seconds, 0..86399
+      Tod_s : DInt;   // UTC time of day in seconds, 0..86399 (no daylight saving steps)
       P_kW : Real;   // grid power from the meter
       Energy_Wh : UDInt;   // grid meter energy counter
       CommFault : Bool;   // meter does not answer
@@ -34,11 +34,16 @@ VERSION : 0.1
       PLast_kW : Real;
       EPrev_Wh : UDInt;
       ESame_s : DInt;
+      DimPrev : Bool;
+      Missing_s : DInt;   // seconds of the running interval before it was observed
    END_VAR
 
    VAR_TEMP
-      dtRaw : DInt;
-      back : Bool;
+      tod : DInt;
+      first : Bool;
+      step : DInt;
+      hold : Bool;
+      jump : Bool;
       p : Real;
       idx : DInt;
       tRem : DInt;
@@ -46,19 +51,29 @@ VERSION : 0.1
 
 
 BEGIN
-	REGION Time since last call
-	    IF #PrevTod < 0 THEN
-	        #dtRaw := 0;
+	REGION Clock
+	    // OB1 calls this once per change of the clock second, so one real
+	    // second has passed since the last call, whatever the clock now says.
+	    #tod := #Tod_s;
+	    #first := #PrevTod < 0;
+	    IF #first THEN
+	        #step := 0;
 	    ELSE
-	        #dtRaw := (#Tod_s - #PrevTod + 86400) MOD 86400;
+	        #step := (#tod - #PrevTod + 86400) MOD 86400;
 	    END_IF;
-	    #PrevTod := #Tod_s;
-	    // more than 12 h "forward" means the clock was stepped back (NTP): no time passed
-	    #back := #dtRaw > 43200;
-	    IF #back THEN
+	    // set back by up to 10 s (or not moved): stay at the latest time seen until
+	    // the clock has caught up, so no quarter hour is closed twice
+	    #hold := NOT #first AND (#step = 0 OR #step >= 86400 - 10);
+	    // set by more than 10 s either way: the running interval is no longer complete
+	    #jump := NOT #first AND #step > 10 AND #step < 86400 - 10;
+	    IF #hold THEN
+	        #tod := #PrevTod;
+	    END_IF;
+	    #PrevTod := #tod;
+	    IF #first THEN
 	        #Dt_s := 0;
 	    ELSE
-	        #Dt_s := MIN(IN1 := #dtRaw, IN2 := 10);
+	        #Dt_s := 1;
 	    END_IF;
 	END_REGION
 
@@ -72,7 +87,7 @@ BEGIN
 	    #EPrev_Wh := #Energy_Wh;
 	    IF #CommFault THEN
 	        #Fault := 1;
-	    ELSIF #P_kW < #Par.PMin_kW OR #P_kW > #Par.PMax_kW THEN
+	    ELSIF NOT (#P_kW >= #Par.PMin_kW AND #P_kW <= #Par.PMax_kW) THEN   // also catches NaN
 	        #Fault := 2;
 	    ELSIF #ESame_s >= #Par.Frozen_s THEN
 	        #Fault := 3;
@@ -86,23 +101,24 @@ BEGIN
 	    #p := #PLast_kW;
 	END_REGION
 
-	REGION Integrate the last second(s) into the running interval
+	REGION Integrate the last second into the running interval
 	    IF #Index >= 0 THEN
 	        #Energy_kWh := #Energy_kWh + #p * DINT_TO_REAL(#Dt_s) / 3600.0;
 	        #PMax_kW := MAX(IN1 := #PMax_kW, IN2 := #p);
-	        IF #Dim14a THEN
+	        IF #DimPrev THEN   // the signal as it was during that second
 	            #Dim_s := #Dim_s + #Dt_s;
 	        END_IF;
-	        IF #Fault <> 0 OR #dtRaw > 10 THEN
+	        IF #Fault <> 0 OR #jump THEN
 	            #Valid := FALSE;
 	        END_IF;
 	    END_IF;
+	    #DimPrev := #Dim14a;
 	END_REGION
 
 	REGION Interval change on the clock quarter hour
 	    #NewRecord := FALSE;
-	    #idx := #Tod_s / 900;
-	    IF #idx <> #Index AND NOT #back THEN
+	    #idx := #tod / 900;
+	    IF #idx <> #Index THEN
 	        IF #Index >= 0 THEN
 	            #Record.Index := DINT_TO_INT(#Index);
 	            #Record.Energy_kWh := #Energy_kWh;
@@ -113,8 +129,11 @@ BEGIN
 	            #Record.Valid := #Valid;
 	            #NewRecord := TRUE;
 	        END_IF;
-	        // the first interval after start-up is incomplete
-	        #Valid := #Index >= 0;
+	        // complete unless this is the first interval after start-up or the
+	        // clock jumped into it (steps of up to 10 s cross one boundary at most)
+	        #Valid := #Index >= 0 AND NOT #jump;
+	        // the part before the first call is counted at the present power
+	        #Missing_s := #tod MOD 900;
 	        #Index := #idx;
 	        #Energy_kWh := 0.0;
 	        #PMax_kW := 0.0;
@@ -124,9 +143,9 @@ BEGIN
 	END_REGION
 
 	REGION Prediction of the interval average
-	    #Elapsed_s := #Tod_s MOD 900;
+	    #Elapsed_s := #tod MOD 900;
 	    #tRem := 900 - #Elapsed_s;
-	    #Pred_kW := (#Energy_kWh + #p * DINT_TO_REAL(#tRem) / 3600.0) / 0.25;
+	    #Pred_kW := (#Energy_kWh + #p * DINT_TO_REAL(#tRem + #Missing_s) / 3600.0) / 0.25;
 	END_REGION
 
 END_FUNCTION_BLOCK

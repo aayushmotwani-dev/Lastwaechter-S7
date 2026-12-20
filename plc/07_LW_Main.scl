@@ -10,8 +10,10 @@ VERSION : 0.1
    END_VAR
 
    VAR_TEMP
-      now : DTL;
+      now : DTL;   // UTC, for the interval logic
+      local : DTL;   // local time, for the log
       ret : Int;
+      retLocal : Int;
       clockOk : Bool;
       tod : DInt;
       i : Int;
@@ -51,8 +53,11 @@ BEGIN
 	END_REGION
 
 	REGION Once per clock second: interval, prediction, shedding
-	    // Siemens error codes are 16#8xxx, negative as Int: then skip this cycle
-	    #ret := RD_LOC_T(OUT => #now);
+	    // Quarter hours follow UTC (system time), so daylight saving changes do not
+	    // step the clock; German local time differs by whole hours, so the
+	    // boundaries are the same. Siemens error codes are 16#8xxx, negative as
+	    // Int: then skip this cycle.
+	    #ret := RD_SYS_T(OUT => #now);
 	    #clockOk := #ret >= 0;
 	    #tod := USINT_TO_DINT(#now.HOUR) * 3600 + USINT_TO_DINT(#now.MINUTE) * 60 + USINT_TO_DINT(#now.SECOND);
 	    #closedOver := FALSE;
@@ -75,7 +80,12 @@ BEGIN
 	                     Loads := "LW_Data".Loads);
 	        IF "LW_Interval_DB".NewRecord THEN
 	            "LW_Data".Log["LW_Data".LogNext] := "LW_Interval_DB".Record;
-	            "LW_Data".Log["LW_Data".LogNext].EndTime := #now;
+	            #retLocal := RD_LOC_T(OUT => #local);
+	            IF #retLocal >= 0 THEN
+	                "LW_Data".Log["LW_Data".LogNext].EndTime := #local;
+	            ELSE
+	                "LW_Data".Log["LW_Data".LogNext].EndTime := #now;
+	            END_IF;
 	            "LW_Data".LogNext := ("LW_Data".LogNext + 1) MOD 96;
 	            #closedOver := "LW_Interval_DB".Record.Valid
 	                           AND "LW_Interval_DB".Record.PAvg_kW > "LW_Data".Par.Limit_kW;

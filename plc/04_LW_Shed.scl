@@ -16,6 +16,7 @@ VERSION : 0.1
 
    VAR_OUTPUT
       Need_kW : Real;   // power to take off now
+      Target_kW : Real;   // Limit_kW - Margin_kW, for the HMI
       NoReserve : Bool;   // Need_kW > 0 and no load left that may be shed
       ShedCount : DInt;   // running total of shed actions
    END_VAR
@@ -42,6 +43,7 @@ VERSION : 0.1
       N_LOADS : Int := 4;
       BIG_S : DInt := 1000000;
       NEED_BLIND_KW : Real := 9999.0;
+      NEED_EPS_KW : Real := 0.1;   // Real rounding of the energy sum gives up to 0.07 kW of need at constant power on the target
       MODE_AUTO : Int := 1;
       MODE_MANUAL : Int := 2;
    END_VAR
@@ -55,6 +57,8 @@ BEGIN
 	    END_FOR;
 	    #NoReserve := FALSE;
 	    #Need_kW := 0.0;
+	    #target := #Par.Limit_kW - #Par.Margin_kW;
+	    #Target_kW := #target;
 	END_REGION
 
 	REGION §14a: hold the loads the PLC dims itself
@@ -99,19 +103,27 @@ BEGIN
 	    END_IF;
 	END_REGION
 
-	REGION Auto: restore after the longest allowed off time
-	    FOR #i := 1 TO #N_LOADS DO
-	        IF #Loads[#i].Shed AND #Loads[#i].MaxOff_s > 0 AND #Loads[#i].TState_s >= #Loads[#i].MaxOff_s THEN
-	            #Loads[#i].Shed := FALSE;
-	            #Loads[#i].TState_s := 0;
+	REGION Auto: restore after the longest allowed off time, one load per step delay
+	    IF #TAction_s >= #Par.StepDelay_s THEN
+	        #cand := 0;
+	        FOR #i := #N_LOADS TO 1 BY -1 DO
+	            IF #cand = 0 AND #Loads[#i].Shed AND #Loads[#i].MaxOff_s > 0
+	                AND #Loads[#i].TState_s >= #Loads[#i].MaxOff_s
+	                AND #Loads[#i].TState_s >= #Loads[#i].MinOff_s
+	            THEN
+	                #cand := #i;
+	            END_IF;
+	        END_FOR;
+	        IF #cand > 0 THEN
+	            #Loads[#cand].Shed := FALSE;
+	            #Loads[#cand].TState_s := 0;
 	            #TAction_s := 0;
 	        END_IF;
-	    END_FOR;
+	    END_IF;
 	END_REGION
 
 	REGION Auto: power to take off now so that the interval average meets the target
 	    #tRem := MAX(IN1 := 900 - #Elapsed_s, IN2 := #Par.TRemMin_s);
-	    #target := #Par.Limit_kW - #Par.Margin_kW;
 	    IF #MeterOk THEN
 	        #Need_kW := (#Pred_kW - #target) * 900.0 / DINT_TO_REAL(#tRem);
 	    ELSE
@@ -120,7 +132,7 @@ BEGIN
 	END_REGION
 
 	REGION Auto: shed or restore one load
-	    IF #Need_kW > 0.0 THEN
+	    IF #Need_kW > #NEED_EPS_KW THEN
 	        // shed the first load in order that may go off and draws power
 	        #cand := 0;
 	        FOR #i := 1 TO #N_LOADS DO
