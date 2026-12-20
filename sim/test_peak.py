@@ -183,6 +183,40 @@ class Dimming14a(unittest.TestCase):
             self.assertEqual(loads[1].shed, expect)
 
 
+class DimmingEnds(unittest.TestCase):
+    def step(self, sh, loads, pred, dim, mode=peak.MODE_AUTO):
+        shed_step(sh, loads, Params(), pred, 0, True, mode, dim, 1)
+        out = outputs(loads, Params(), dim)
+        return out["wb1_a"], out["wb2_a"]
+
+    def test_release_one_at_a_time(self):
+        loads, sh = loads_drawing(), Shedder()
+        self.assertEqual(self.step(sh, loads, 50.0, True), (6, 6))
+        currents = [self.step(sh, loads, 50.0, False) for _ in range(11)]
+        self.assertEqual(currents[0], (16, 6))      # wallbox 1 first (reverse order)
+        self.assertEqual(currents[9], (16, 6))      # 10 s step delay
+        self.assertEqual(currents[10], (16, 16))
+
+    def test_stays_dimmed_without_room(self):
+        # room 5 kW, going from 4.2 kW to 11 kW needs 6.8 kW
+        loads, sh = loads_drawing(), Shedder()
+        self.step(sh, loads, 130.0, True)
+        for _ in range(30):
+            currents = self.step(sh, loads, 130.0, False)
+        self.assertEqual(currents, (6, 6))
+
+    def test_shed_and_limited_comes_back_dimmed(self):
+        # shed during dimming: it comes back at 4.2 kW first, so 5 kW of room is enough
+        loads, sh = loads_drawing(), Shedder()
+        loads[1].shed = loads[1].limited = True
+        self.assertEqual(self.step(sh, loads, 130.0, False), (6, 16))
+
+    def test_off_mode_releases_at_once(self):
+        loads, sh = loads_drawing(), Shedder()
+        self.step(sh, loads, 50.0, True, peak.MODE_OFF)
+        self.assertEqual(self.step(sh, loads, 50.0, False, peak.MODE_OFF), (16, 16))
+
+
 class MeterCheck(unittest.TestCase):
     def feed(self, values, par=None):
         iv, par = Interval(), par or Params()
@@ -252,6 +286,19 @@ class IntervalRecord(unittest.TestCase):
         self.assertAlmostEqual(second["p_avg_kw"], 120.0, places=6)
         self.assertEqual(second["shed_events"], 306 - 297)
         self.assertEqual(second["dim_s"], 101)
+
+    def test_clock_stepped_back(self):
+        iv, par = Interval(), Params()
+        interval_step(iv, par, T8 + 898, 100.0, 1, False, False, 0)
+        interval_step(iv, par, T8 + 899, 100.0, 2, False, False, 0)
+        self.assertIsNotNone(interval_step(iv, par, T8 + 900, 100.0, 3, False, False, 0))
+        e = iv.energy_kwh
+        # NTP steps the clock back by 1 s across the quarter-hour boundary
+        self.assertIsNone(interval_step(iv, par, T8 + 899, 100.0, 4, False, False, 0))
+        self.assertEqual(iv.dt_s, 0)
+        self.assertEqual(iv.energy_kwh, e)
+        self.assertIsNone(interval_step(iv, par, T8 + 900, 100.0, 5, False, False, 0))
+        self.assertEqual(iv.index, 33)
 
     def test_midnight(self):
         iv, par = Interval(), Params()

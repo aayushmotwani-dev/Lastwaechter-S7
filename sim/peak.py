@@ -41,19 +41,21 @@ class Load:                   # mirrors UDT "LW_typeLoad"
     min_off_s: int = 0
     max_off_s: int = 0        # 0 = no limit
     is_14a: bool = False
+    plc_dims: bool = False    # the PLC sets the dimmed level itself (wallbox current)
     p_act_kw: float = 0.0
     available: bool = True
     force_on: bool = False    # process needs the load now (e.g. air pressure low)
     manual_shed: bool = False
     shed: bool = False
+    limited: bool = False     # held at the dimmed level until there is room again
     t_state_s: int = BIG_S
 
 
 def default_loads():
     """Plant loads in shed order. Index 0 here is index 1 in the PLC array."""
     return [
-        Load("Wallbox 2", 11.0, min_on_s=120, min_off_s=60, is_14a=True),
-        Load("Wallbox 1", 11.0, min_on_s=120, min_off_s=60, is_14a=True),
+        Load("Wallbox 2", 11.0, min_on_s=120, min_off_s=60, is_14a=True, plc_dims=True),
+        Load("Wallbox 1", 11.0, min_on_s=120, min_off_s=60, is_14a=True, plc_dims=True),
         Load("Heat pump", 9.0, min_on_s=600, min_off_s=300, max_off_s=1800, is_14a=True),
         Load("Compressor", 22.0, min_on_s=300, min_off_s=60, max_off_s=600),
     ]
@@ -86,7 +88,9 @@ def interval_step(iv, par, tod_s, p_kw, energy_wh, comm_fault, dim14a, shed_coun
     # Time since last call
     dt_raw = 0 if iv.prev_tod < 0 else (tod_s - iv.prev_tod + 86400) % 86400
     iv.prev_tod = tod_s
-    iv.dt_s = min(dt_raw, 10)
+    # more than 12 h "forward" means the clock was stepped back (NTP): no time passed
+    back = dt_raw > 43200
+    iv.dt_s = 0 if back else min(dt_raw, 10)
 
     # Meter value check. A working meter's energy counter rises at least 1 Wh
     # every 3.6 s while more than 1 kW flows.
@@ -119,7 +123,7 @@ def interval_step(iv, par, tod_s, p_kw, energy_wh, comm_fault, dim14a, shed_coun
     # Interval change on the clock quarter hour
     record = None
     idx = tod_s // INTERVAL_S
-    if idx != iv.index:
+    if idx != iv.index and not back:
         if iv.index >= 0:
             record = {
                 "index": iv.index,
@@ -171,6 +175,14 @@ def shed_step(sh, loads, par, pred_kw, elapsed_s, meter_ok, mode, dim14a, dt_s):
     sh.no_reserve = False
     sh.need_kw = 0.0
 
+    # §14a: the PLC holds its own dimmed loads at the dimmed level. After the
+    # signal ends, Auto releases them one at a time below; Off and Manual at once.
+    for ld in loads:
+        if dim14a and ld.plc_dims:
+            ld.limited = True
+        elif mode != MODE_AUTO:
+            ld.limited = False
+
     # Process demand comes first in every mode
     for ld in loads:
         if ld.force_on and ld.shed:
@@ -212,21 +224,27 @@ def shed_step(sh, loads, par, pred_kw, elapsed_s, meter_ok, mode, dim14a, dt_s):
         if cand is not None and sh.t_action_s >= par.step_delay_s:
             _switch(sh, cand, True)
     else:
-        # Auto: restore the most important shed load (reverse order) if it fits
+        # Auto: restore the most important shed or still limited load
+        # (reverse order) if it fits
         cand = None
         for ld in reversed(loads):
-            if ld.shed and ld.available:
+            if ld.available and (ld.shed or (ld.limited and not dim14a)):
                 cand = ld
                 break
         if cand is not None:
-            if dim14a and cand.is_14a:
-                p_back = min(cand.p_nom_kw, par.dim_kw)
-            else:
-                p_back = cand.p_nom_kw
             headroom = (target - par.hyst_kw - pred_kw) * INTERVAL_S / t_rem
-            if (sh.t_action_s >= par.step_delay_s and cand.t_state_s >= cand.min_off_s
-                    and headroom >= p_back):
-                _switch(sh, cand, False)
+            if cand.shed:
+                if (dim14a and cand.is_14a) or cand.limited:
+                    p_back = min(cand.p_nom_kw, par.dim_kw)
+                else:
+                    p_back = cand.p_nom_kw
+                if (sh.t_action_s >= par.step_delay_s and cand.t_state_s >= cand.min_off_s
+                        and headroom >= p_back):
+                    _switch(sh, cand, False)
+            elif sh.t_action_s >= par.step_delay_s and headroom >= cand.p_nom_kw - par.dim_kw:
+                # from the dimmed level back to full power
+                cand.limited = False
+                sh.t_action_s = 0
 
 
 def outputs(loads, par, dim14a):
@@ -236,7 +254,7 @@ def outputs(loads, par, dim14a):
     def wb_current(ld):
         if ld.shed:
             return 0
-        if dim14a:
+        if dim14a or ld.limited:
             return min(par.wb_max_a, par.wb_dim_a)
         return par.wb_max_a
 

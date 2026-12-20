@@ -26,7 +26,10 @@ the program was not called for more than 10 s (clock jump, CPU stop), only
 ## 2. Steps of "LW_Interval" (once per second)
 
 1. Time since last call: dt = (tod - previous tod + 86400) MOD 86400,
-   limited to 10 s. The + 86400 handles midnight.
+   limited to 10 s. The + 86400 handles midnight. A result above 43200 s
+   (12 h) means the clock was stepped back, for example by NTP. Then dt = 0
+   and no interval change is made in this call, so no energy is invented and
+   no quarter hour is closed twice.
 2. Meter check, in this order:
    - no good Modbus read for 5 s: fault 1 (F01)
    - power below -5 kW or above 400 kW: fault 2 (F02)
@@ -45,27 +48,35 @@ the program was not called for more than 10 s (clock jump, CPU stop), only
 
 1. Timers: every load's time since its last switch and the time since the
    last action grow by dt.
-2. Any shed load whose process needs it now (ForceOn, low air pressure) comes
+2. §14a hold: while the signal is on, every load the PLC dims itself (the
+   wallboxes) is marked Limited. In Off and Manual mode Limited is cleared as
+   soon as the signal ends.
+3. Any shed load whose process needs it now (ForceOn, low air pressure) comes
    back at once.
-3. Off or Manual mode: each load follows its command (Off: all released,
+4. Off or Manual mode: each load follows its command (Off: all released,
    Manual: the HMI command), but only after its min on or min off time. End.
-4. Auto mode, max off: a shed load that has been off for its max off time
+5. Auto mode, max off: a shed load that has been off for its max off time
    comes back.
-5. Need: with a good meter value,
+6. Need: with a good meter value,
    P_need = (P_pred - P_target) x 900 / max(t_rem, 60 s),
    with P_target = 150 - 5 = 145 kW. Without a good value, P_need = 9999 kW
    (fallback: shed everything that may be shed).
-6. If P_need > 0: find the first load in shed order that is not shed,
+7. If P_need > 0: find the first load in shed order that is not shed,
    answers on Modbus, is not forced on, has been on for its min on time and
    draws at least 0.5 kW (this last check is skipped in fallback). If there
    is none, set NoReserve (F08). If there is one and the last action was at
    least 10 s ago, shed it.
-7. If P_need <= 0: take the shed load with the highest order number that
-   answers on Modbus. Its power when back is P_back = its nominal power, or
-   4.2 kW if it is a §14a device and dimming is on. Room =
-   (P_target - 10 kW - P_pred) x 900 / max(t_rem, 60 s). Restore it if
-   Room >= P_back, its min off time has passed and the last action was at
-   least 10 s ago. Otherwise wait.
+8. If P_need <= 0: take the load with the highest order number that answers
+   on Modbus and is either shed, or still Limited after the signal has ended.
+   Room = (P_target - 10 kW - P_pred) x 900 / max(t_rem, 60 s).
+   - Shed load: P_back = its nominal power, or 4.2 kW if it is a §14a device
+     and dimming is on, or if it is still Limited. Restore it if
+     Room >= P_back, its min off time has passed and the last action was at
+     least 10 s ago.
+   - Limited load: the step from 4.2 kW to full power adds
+     P_nom - 4.2 kW (6.8 kW for a wallbox). Clear Limited if Room is at
+     least that and the last action was at least 10 s ago.
+   Otherwise wait.
 
 The 10 s step delay matters. After a load goes off, the meter needs a few
 seconds to show the lower power. Without the delay the manager would shed
