@@ -1,0 +1,15 @@
+.env*
+CLAUDE.md
+notes/
+__pycache__/
+*.log
+
+# TIA Portal working files
+*.ap21
+UserFiles/
+Logs/
+IM/
+System/
+TMP/
+XRef/
+AdditionalFiles/
