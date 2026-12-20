@@ -105,6 +105,17 @@ class OverTcp(unittest.TestCase):
             self.plant.step()
         self.assertEqual(self.plant.wb_applied_a[0], 6)
 
+    def test_stuck_wallbox_keeps_old_current(self):
+        self.devs["wb1"].stuck = True
+        mb.request("127.0.0.1", self.ports["wb1"], struct.pack(">BHH", 6, 0, 6))
+        with mb.LOCK:
+            mb.sync(self.plant, self.devs)
+            self.plant.step()
+            mb.sync(self.plant, self.devs)
+        resp = mb.request("127.0.0.1", self.ports["wb1"], read_pdu(4, 3, 1))
+        self.assertEqual(resp, bytes([4, 2, 0, 16]))     # in use: 16 A, setpoint: 6 A
+        self.assertEqual(self.devs["wb1"].hr[0], 6)
+
     def test_wiring_word(self):
         mb.request("127.0.0.1", self.ports["sub"], struct.pack(">BHH", 6, 0, 0b1011))
         with mb.LOCK:

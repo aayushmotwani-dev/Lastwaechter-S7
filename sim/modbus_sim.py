@@ -9,7 +9,7 @@ for this project (docs/02-io-list.md), not the map of a real product.
 
 Commands while running: "meter off", "meter on", "meter freeze", "meter run",
 "meter bad", "meter good", "sub off", "wb1 off", "wb2 off" (and "on"),
-"status", "quit".
+"wb1 stuck", "wb1 free" (same for wb2), "status", "quit".
 """
 import argparse
 import socket
@@ -36,6 +36,7 @@ class Device:
         self.online = True        # False: requests get no answer (cable pulled)
         self.frozen = False       # True: input registers stop updating
         self.bad = False          # True: meter reports an impossible power
+        self.stuck = False        # True: wallbox accepts setpoints but ignores them
 
 
 def wallbox_ok(addr, value):
@@ -165,9 +166,9 @@ def sync(plant, devs):
     plant.sg2 = bool(word & 4)
     plant.dim14a = bool(word & 8)
     for i, key in enumerate(("wb1", "wb2")):
-        if devs[key].written:
+        if devs[key].written and not devs[key].stuck:
             plant.write_wallbox(i, devs[key].hr[0])
-            devs[key].written = False
+        devs[key].written = False
 
     meter = devs["meter"]
     if not meter.frozen:
@@ -230,7 +231,8 @@ def main():
 
     commands = {"off": ("online", False), "on": ("online", True),
                 "freeze": ("frozen", True), "run": ("frozen", False),
-                "bad": ("bad", True), "good": ("bad", False)}
+                "bad": ("bad", True), "good": ("bad", False),
+                "stuck": ("stuck", True), "free": ("stuck", False)}
     while True:
         try:
             words = input().split()
