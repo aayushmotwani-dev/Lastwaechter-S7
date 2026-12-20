@@ -37,24 +37,28 @@ BEGIN
    Loads[1].MinOff_s := 60;
    Loads[1].MaxOff_s := 0;
    Loads[1].Is14a := TRUE;
+   Loads[1].PlcDims := TRUE;
    Loads[2].Name := 'Wallbox 1';
    Loads[2].PNom_kW := 11.0;
    Loads[2].MinOn_s := 120;
    Loads[2].MinOff_s := 60;
    Loads[2].MaxOff_s := 0;
    Loads[2].Is14a := TRUE;
+   Loads[2].PlcDims := TRUE;
    Loads[3].Name := 'Heat pump';
    Loads[3].PNom_kW := 9.0;
    Loads[3].MinOn_s := 600;
    Loads[3].MinOff_s := 300;
    Loads[3].MaxOff_s := 1800;
    Loads[3].Is14a := TRUE;
+   Loads[3].PlcDims := FALSE;
    Loads[4].Name := 'Compressor';
    Loads[4].PNom_kW := 22.0;
    Loads[4].MinOn_s := 300;
    Loads[4].MinOff_s := 60;
    Loads[4].MaxOff_s := 600;
    Loads[4].Is14a := FALSE;
+   Loads[4].PlcDims := FALSE;
 
 END_DATA_BLOCK
 
@@ -66,10 +70,13 @@ NON_RETAIN
 //192.168.0.10, ports 5020-5023. A real plant uses one IP per device and port 502.
    VAR
       Conn : Array[1..4] of TCON_IP_v4;   // 1 meter, 2 sub-meter, 3 wallbox 1, 4 wallbox 2
-      BufMeter : Array[0..9] of Word;
+      BufMeter : Array[0..9] of Word;   // read buffers
       BufSub : Array[0..9] of Word;
       BufWb1 : Array[0..9] of Word;
       BufWb2 : Array[0..9] of Word;
+      BufSubW : Array[0..1] of Word;   // write buffers, separate so a late read reply cannot overwrite them
+      BufWb1W : Array[0..1] of Word;
+      BufWb2W : Array[0..1] of Word;
    END_VAR
 
 

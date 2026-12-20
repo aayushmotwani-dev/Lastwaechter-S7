@@ -12,6 +12,7 @@ VERSION : 0.1
    VAR_TEMP
       now : DTL;
       ret : Int;
+      clockOk : Bool;
       tod : DInt;
       i : Int;
       closedOver : Bool;
@@ -50,10 +51,12 @@ BEGIN
 	END_REGION
 
 	REGION Once per clock second: interval, prediction, shedding
+	    // Siemens error codes are 16#8xxx, negative as Int: then skip this cycle
 	    #ret := RD_LOC_T(OUT => #now);
+	    #clockOk := #ret >= 0;
 	    #tod := USINT_TO_DINT(#now.HOUR) * 3600 + USINT_TO_DINT(#now.MINUTE) * 60 + USINT_TO_DINT(#now.SECOND);
 	    #closedOver := FALSE;
-	    IF #tod <> "LW_Data".LastTod THEN
+	    IF #clockOk AND #tod <> "LW_Data".LastTod THEN
 	        "LW_Data".LastTod := #tod;
 	        "LW_Interval_DB"(Tod_s := #tod,
 	                         P_kW := "LW_Modbus_DB".GridP_kW,
@@ -91,7 +94,7 @@ BEGIN
 	        OR ("LW_Data".Alarm.F07_LimitExceeded AND NOT "DI_BtnAck");
 	    "LW_Data".Alarm.F08_NoReserve := "LW_Shed_DB".NoReserve;
 	    "LW_Data".Alarm.F09_CompForcedOn := "LW_Data".Loads[4].ForceOn;
-	    "LW_Data".Alarm.F10_ClockNotSet := #now.YEAR < 2025;
+	    "LW_Data".Alarm.F10_ClockNotSet := NOT #clockOk OR #now.YEAR < 2025;
 	    "LW_Data".Alarm.M01_Dim14a := "DI_14aDim";
 
 	    #anyFault := "LW_Data".Alarm.F01_MeterComm OR "LW_Data".Alarm.F02_MeterRange
@@ -104,14 +107,14 @@ BEGIN
 	    // §14a dimming applies in every mode
 	    IF "LW_Data".Loads[2].Shed THEN
 	        #wb1A := 0;
-	    ELSIF "DI_14aDim" THEN
+	    ELSIF "DI_14aDim" OR "LW_Data".Loads[2].Limited THEN
 	        #wb1A := MIN(IN1 := "LW_Data".Par.WbMax_A, IN2 := "LW_Data".Par.WbDim_A);
 	    ELSE
 	        #wb1A := "LW_Data".Par.WbMax_A;
 	    END_IF;
 	    IF "LW_Data".Loads[1].Shed THEN
 	        #wb2A := 0;
-	    ELSIF "DI_14aDim" THEN
+	    ELSIF "DI_14aDim" OR "LW_Data".Loads[1].Limited THEN
 	        #wb2A := MIN(IN1 := "LW_Data".Par.WbMax_A, IN2 := "LW_Data".Par.WbDim_A);
 	    ELSE
 	        #wb2A := "LW_Data".Par.WbMax_A;

@@ -57,6 +57,18 @@ BEGIN
 	    #Need_kW := 0.0;
 	END_REGION
 
+	REGION §14a: hold the loads the PLC dims itself
+	    // After the signal ends, Auto releases them one at a time below;
+	    // Off and Manual release them at once.
+	    FOR #i := 1 TO #N_LOADS DO
+	        IF #Dim14a AND #Loads[#i].PlcDims THEN
+	            #Loads[#i].Limited := TRUE;
+	        ELSIF #Mode <> #MODE_AUTO THEN
+	            #Loads[#i].Limited := FALSE;
+	        END_IF;
+	    END_FOR;
+	END_REGION
+	
 	REGION Process demand comes first in every mode
 	    FOR #i := 1 TO #N_LOADS DO
 	        IF #Loads[#i].ForceOn AND #Loads[#i].Shed THEN
@@ -130,26 +142,37 @@ BEGIN
 	            #ShedCount := #ShedCount + 1;
 	        END_IF;
 	    ELSE
-	        // restore the most important shed load (reverse order) if it fits
+	        // restore the most important shed or still limited load
+	        // (reverse order) if it fits
 	        #cand := 0;
 	        FOR #i := #N_LOADS TO 1 BY -1 DO
-	            IF #cand = 0 AND #Loads[#i].Shed AND #Loads[#i].Available THEN
+	            IF #cand = 0 AND #Loads[#i].Available
+	                AND (#Loads[#i].Shed OR (#Loads[#i].Limited AND NOT #Dim14a))
+	            THEN
 	                #cand := #i;
 	            END_IF;
 	        END_FOR;
 	        IF #cand > 0 THEN
-	            IF #Dim14a AND #Loads[#cand].Is14a THEN
-	                #pBack := MIN(IN1 := #Loads[#cand].PNom_kW, IN2 := #Par.Dim_kW);
-	            ELSE
-	                #pBack := #Loads[#cand].PNom_kW;
-	            END_IF;
 	            #headroom := (#target - #Par.Hyst_kW - #Pred_kW) * 900.0 / DINT_TO_REAL(#tRem);
-	            IF #TAction_s >= #Par.StepDelay_s
-	                AND #Loads[#cand].TState_s >= #Loads[#cand].MinOff_s
-	                AND #headroom >= #pBack
+	            IF #Loads[#cand].Shed THEN
+	                IF (#Dim14a AND #Loads[#cand].Is14a) OR #Loads[#cand].Limited THEN
+	                    #pBack := MIN(IN1 := #Loads[#cand].PNom_kW, IN2 := #Par.Dim_kW);
+	                ELSE
+	                    #pBack := #Loads[#cand].PNom_kW;
+	                END_IF;
+	                IF #TAction_s >= #Par.StepDelay_s
+	                    AND #Loads[#cand].TState_s >= #Loads[#cand].MinOff_s
+	                    AND #headroom >= #pBack
+	                THEN
+	                    #Loads[#cand].Shed := FALSE;
+	                    #Loads[#cand].TState_s := 0;
+	                    #TAction_s := 0;
+	                END_IF;
+	            ELSIF #TAction_s >= #Par.StepDelay_s
+	                AND #headroom >= #Loads[#cand].PNom_kW - #Par.Dim_kW
 	            THEN
-	                #Loads[#cand].Shed := FALSE;
-	                #Loads[#cand].TState_s := 0;
+	                // from the dimmed level back to full power
+	                #Loads[#cand].Limited := FALSE;
 	                #TAction_s := 0;
 	            END_IF;
 	        END_IF;

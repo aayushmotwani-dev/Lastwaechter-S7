@@ -38,6 +38,7 @@ VERSION : 0.1
 
    VAR_TEMP
       dtRaw : DInt;
+      back : Bool;
       p : Real;
       idx : DInt;
       tRem : DInt;
@@ -52,7 +53,13 @@ BEGIN
 	        #dtRaw := (#Tod_s - #PrevTod + 86400) MOD 86400;
 	    END_IF;
 	    #PrevTod := #Tod_s;
-	    #Dt_s := MIN(IN1 := #dtRaw, IN2 := 10);
+	    // more than 12 h "forward" means the clock was stepped back (NTP): no time passed
+	    #back := #dtRaw > 43200;
+	    IF #back THEN
+	        #Dt_s := 0;
+	    ELSE
+	        #Dt_s := MIN(IN1 := #dtRaw, IN2 := 10);
+	    END_IF;
 	END_REGION
 
 	REGION Meter value check
@@ -95,7 +102,7 @@ BEGIN
 	REGION Interval change on the clock quarter hour
 	    #NewRecord := FALSE;
 	    #idx := #Tod_s / 900;
-	    IF #idx <> #Index THEN
+	    IF #idx <> #Index AND NOT #back THEN
 	        IF #Index >= 0 THEN
 	            #Record.Index := DINT_TO_INT(#Index);
 	            #Record.Energy_kWh := #Energy_kWh;
