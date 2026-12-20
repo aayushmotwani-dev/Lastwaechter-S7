@@ -15,7 +15,7 @@ everything can be tested without hardware.
 |------|-------|
 | Specification, I/O list, algorithm, test plan | written |
 | Python reference logic (sim/peak.py) | done, 49 unit tests pass |
-| Modbus TCP simulator (sim/modbus_sim.py, sim/plant.py) | done, 12 unit tests pass, tested on localhost only |
+| Modbus TCP simulator (sim/modbus_sim.py, sim/plant.py) | done, 12 unit tests and 2 end-to-end tests pass, tested on localhost only |
 | Property and fuzz tests (sim/test_monkey.py) | done, see Tests |
 | PLC program (plc/) | written, not compiled yet: TIA Portal is not installed. Compared line by line with sim/peak.py after each change. |
 | PLCSIM tests (docs/04-test-plan.md) | not run yet |
@@ -34,6 +34,7 @@ everything can be tested without hardware.
     sim/modbus_sim.py      Modbus TCP server for four devices (function codes 3, 4, 6, 16)
     sim/test_peak.py       unit tests of the logic
     sim/test_modbus.py     unit tests of the Modbus simulator
+    sim/test_e2e.py        the PLC's Modbus job sequence against modbus_sim.py
     sim/test_monkey.py     property tests on random days, Modbus fuzzing
     plc/                   SCL, UDT and DB sources for TIA Portal, numbered in import order
 
@@ -41,7 +42,7 @@ everything can be tested without hardware.
 
 Python 3.12, standard library only. No packages to install.
 
-    python -m unittest discover sim      # all tests, about 5 s
+    python -m unittest discover sim      # all tests, about 10 s
     python sim/test_monkey.py            # long property and fuzz run, about 35 s
     python sim/plant.py                  # one simulated day, with and without the manager
     python sim/modbus_sim.py             # Modbus server on 127.0.0.1:5020-5023
@@ -64,9 +65,16 @@ only.
 
 ## Tests
 
-`python -m unittest discover sim` runs 64 tests in about 5 s: 49 for the
+`python -m unittest discover sim` runs 66 tests in about 10 s: 49 for the
 logic (worked example, shedding, §14a, meter checks, clock steps, edge
-cases), 12 for the Modbus simulator and 3 short property and fuzz tests.
+cases), 12 for the Modbus simulator, 3 short property and fuzz tests, and
+2 in `sim/test_e2e.py`. The first compares the job table in the SCL with
+section 5 of the I/O list. The second starts `modbus_sim.py` on 127.0.0.1
+and runs the 12 slots of "LW_Modbus" three times, with the function codes,
+addresses, lengths and ports read from the SCL and DB sources, then
+decodes the answers as the SCL does and compares them with the plant. A
+setpoint written in one plant second shows in IR 3 two plant seconds
+later, inside the 5 s of F05/F06.
 
 `python sim/test_monkey.py` is the long run. For each of the seeds 11, 23,
 37, 41 and 59 it builds a random 50,000 s scenario (random load steps
@@ -139,7 +147,8 @@ sim/test_monkey.py.
 The files in plc/ are external source files. They are added under "External
 source files" and turned into blocks with "Generate blocks from source", in
 the order of their numbers: types, global DBs, the three FBs, instance DBs,
-OB1. The PLC tags (I/O names) are created by hand from docs/02-io-list.md.
+OB1. Create the PLC tags (I/O names) by hand from docs/02-io-list.md first,
+because OB1 uses them.
 
 ## PLCSIM and Modbus TCP
 
