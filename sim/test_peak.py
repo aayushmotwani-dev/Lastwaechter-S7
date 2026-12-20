@@ -510,5 +510,45 @@ class Day(unittest.TestCase):
         self.assertEqual(len(auto), 96)
 
 
+class Alarms(unittest.TestCase):
+    """Alarm region of OB1: each code from its own cause, and which codes are faults."""
+    QUIET = dict(meter_fault=peak.F_NONE, sub_fault=False, wb1_fault=False, wb2_fault=False,
+                 closed_over=False, f07_before=False, ack=False, no_reserve=False,
+                 comp_forced_on=False, clock_ok=True, year=2026, dim14a=False)
+
+    def on(self, **cause):
+        a = peak.alarms(**{**self.QUIET, **cause})
+        return {k for k, v in a.items() if v}
+
+    def test_quiet(self):
+        self.assertEqual(self.on(), set())
+
+    def test_each_code(self):
+        cases = ((dict(meter_fault=peak.F_METER_COMM), "F01", True),
+                 (dict(meter_fault=peak.F_METER_RANGE), "F02", True),
+                 (dict(meter_fault=peak.F_METER_FROZEN), "F03", True),
+                 (dict(sub_fault=True), "F04", True),
+                 (dict(wb1_fault=True), "F05", True),
+                 (dict(wb2_fault=True), "F06", True),
+                 (dict(closed_over=True), "F07", True),
+                 (dict(no_reserve=True), "F08", False),       # warning
+                 (dict(comp_forced_on=True), "F09", False),   # info
+                 (dict(year=2024), "F10", True),
+                 (dict(dim14a=True), "M01", False))           # message
+        for cause, code, fault in cases:
+            with self.subTest(code=code):
+                self.assertEqual(self.on(**cause), {code} | ({"any_fault"} if fault else set()))
+
+    def test_f07_latched_until_ack(self):
+        self.assertIn("F07", self.on(f07_before=True))
+        self.assertNotIn("F07", self.on(f07_before=True, ack=True))
+        self.assertIn("F07", self.on(closed_over=True, f07_before=True, ack=True))
+
+    def test_f10_clock_not_set(self):
+        self.assertIn("F10", self.on(clock_ok=False))          # RD_SYS_T failed
+        self.assertIn("F10", self.on(year=2024))
+        self.assertNotIn("F10", self.on(year=2025))
+
+
 if __name__ == "__main__":
     unittest.main()

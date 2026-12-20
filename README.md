@@ -14,7 +14,7 @@ everything can be tested without hardware.
 | Part | State |
 |------|-------|
 | Specification, I/O list, algorithm, test plan | written |
-| Python reference logic (sim/peak.py) | done, 49 unit tests pass |
+| Python reference logic (sim/peak.py) | done, 53 unit tests pass |
 | Modbus TCP simulator (sim/modbus_sim.py, sim/plant.py) | done, 12 unit tests and 2 end-to-end tests pass, tested on localhost only |
 | Property and fuzz tests (sim/test_monkey.py) | done, see Tests |
 | PLC program (plc/) | written, not compiled yet: TIA Portal is not installed. Compared line by line with sim/peak.py after each change. |
@@ -26,7 +26,7 @@ everything can be tested without hardware.
     docs/01-spec.md        what the system does: plant, limits, rules, faults
     docs/02-io-list.md     digital I/O, Modbus register map, count check
     docs/03-algorithm.md   the peak-load logic step by step with a worked example
-    docs/04-test-plan.md   32 test cases for PLCSIM against the simulator
+    docs/04-test-plan.md   33 test cases for PLCSIM against the simulator
     docs/05-hmi.md         WinCC Unified screens, tags, alarm texts, colours
     docs/learn.md          background for readers new to Siemens and Modbus
     sim/peak.py            decision logic in Python, the reference for the SCL
@@ -65,8 +65,8 @@ only.
 
 ## Tests
 
-`python -m unittest discover sim` runs 66 tests in about 10 s: 49 for the
-logic (worked example, shedding, §14a, meter checks, clock steps, edge
+`python -m unittest discover sim` runs 70 tests in about 10 s: 53 for the
+logic (worked example, shedding, §14a, meter checks, clock steps, alarms, edge
 cases), 12 for the Modbus simulator, 3 short property and fuzz tests, and
 2 in `sim/test_e2e.py`. The first compares the job table in the SCL with
 section 5 of the I/O list. The second starts `modbus_sim.py` on 127.0.0.1

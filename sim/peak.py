@@ -1,8 +1,8 @@
 """Peak-load decision logic of Lastwaechter S7.
 
 This is the reference for the PLC blocks. interval_step() mirrors
-plc/03_LW_Interval.scl, shed_step() mirrors plc/04_LW_Shed.scl and outputs()
-mirrors the output region of plc/07_LW_Main.scl. Names and order of the steps
+plc/03_LW_Interval.scl, shed_step() mirrors plc/04_LW_Shed.scl, alarms() and
+outputs() mirror the alarm and output regions of plc/07_LW_Main.scl. Names and order of the steps
 are kept the same so the two can be compared line by line.
 
 Both step functions are called once per second of PLC clock time.
@@ -263,6 +263,26 @@ def shed_step(sh, loads, par, pred_kw, elapsed_s, meter_ok, mode, dim14a, dt_s):
                 # from the dimmed level back to full power
                 cand.limited = False
                 sh.t_action_s = 0
+
+
+def alarms(meter_fault, sub_fault, wb1_fault, wb2_fault, closed_over, f07_before, ack,
+           no_reserve, comp_forced_on, clock_ok, year, dim14a):
+    """"LW_Data".Alarm, F01-F10 and M01. any_fault drives the fault lamp and
+    the collective fault relay."""
+    a = {"F01": meter_fault == F_METER_COMM,
+         "F02": meter_fault == F_METER_RANGE,
+         "F03": meter_fault == F_METER_FROZEN,
+         "F04": sub_fault,
+         "F05": wb1_fault,
+         "F06": wb2_fault,
+         "F07": closed_over or (f07_before and not ack),   # latched until acknowledged
+         "F08": no_reserve,
+         "F09": comp_forced_on,
+         "F10": not clock_ok or year < 2025,
+         "M01": dim14a}
+    a["any_fault"] = any(a[k] for k in ("F01", "F02", "F03", "F04", "F05", "F06", "F07",
+                                        "F10"))
+    return a
 
 
 def outputs(loads, par, dim14a):
