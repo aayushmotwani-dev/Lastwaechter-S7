@@ -509,6 +509,9 @@ class Day(unittest.TestCase):
         self.assertLessEqual(max(r["p_avg_kw"] for r in auto), par.limit_kw)
         self.assertEqual(len(auto), 96)
 
+    def test_interval_index_as_clock_time(self):
+        self.assertEqual([plant.hhmm(i) for i in (0, 33, 95)], ["00:00", "08:15", "23:45"])
+
 
 class Alarms(unittest.TestCase):
     """Alarm region of OB1: each code from its own cause, and which codes are faults."""
