@@ -70,11 +70,7 @@ BEGIN
 	        #tod := #PrevTod;
 	    END_IF;
 	    #PrevTod := #tod;
-	    IF #first THEN
-	        #Dt_s := 0;
-	    ELSE
-	        #Dt_s := 1;
-	    END_IF;
+	    #Dt_s := 1;
 	END_REGION
 
 	REGION Meter value check

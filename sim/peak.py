@@ -101,7 +101,7 @@ def interval_step(iv, par, tod_s, p_kw, energy_wh, comm_fault, dim14a, shed_coun
     if hold:
         tod_s = iv.prev_tod
     iv.prev_tod = tod_s
-    iv.dt_s = 0 if first else 1
+    iv.dt_s = 1
 
     # Meter value check. A working meter's energy counter rises at least 1 Wh
     # every 3.6 s while more than 1 kW flows.
