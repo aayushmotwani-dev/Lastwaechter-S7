@@ -13,6 +13,10 @@ everything can be tested without hardware.
 
 One simulated factory day: without the load manager the highest 15-min average
 is 160.4 kW, with it 140.9 kW, below the 150 kW limit.
+Between 10:30 and 11:30 Auto draws more than Off: the two cars that were
+held back during the morning peak catch up on charging. The energy is moved,
+not lost; both cars are full by 12:00 in both runs. During the §14a window
+both runs limit the wallboxes and the heat pump to 4.2 kW each.
 
 ![15-min average per interval, Off vs Auto](docs/intervals.svg)
 
