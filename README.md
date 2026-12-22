@@ -1,13 +1,18 @@
 # Lastwaechter S7
 
-Peak-load manager for a small factory on a Siemens S7-1200 G2 (CPU 1214C G2).
-It keeps the 15-minute average power at the grid connection below a set limit
-by pausing wallboxes, blocking a heat pump through SG Ready and delaying an
-air compressor, and it carries out the grid operator's §14a EnWG dimming
-signal. Meters and wallboxes are read and set over Modbus TCP with MB_CLIENT.
+Peak-load manager for a small factory, programmed in IEC 61131-3 Structured
+Text and running in CODESYS. It keeps the 15-minute average power at the grid
+connection below a set limit by pausing wallboxes, blocking a heat pump
+through SG Ready and delaying an air compressor, and it carries out the grid
+operator's §14a EnWG dimming signal.
 
-A Python simulator stands in for the meters, the wallboxes and the factory, so
-everything can be tested without hardware.
+The program runs in the CODESYS simulation with an operator panel, 75
+automated checks and a Unity 3D twin of the plant that it controls live. A
+Python simulator stands in for the meters, the wallboxes and the factory,
+including a Modbus TCP server. The same logic is also written in Siemens SCL
+for an S7-1200 G2, reading and setting the devices over Modbus TCP with
+MB_CLIENT (`plc/`). That version is not compiled in TIA Portal yet:
+[docs/tia-notes.md](docs/tia-notes.md).
 
 ![Unity twin driven by the CODESYS simulation](docs/twin-live.gif)
 
@@ -81,7 +86,7 @@ The same day per quarter hour: Off is over the limit in 5 intervals, Auto in non
 ## How the parts fit together
 
 ```
-plc/*.scl + *.db + *.udt   Siemens S7 program (SCL, MB_CLIENT), waits for TIA Portal
+plc/*.scl + *.db + *.udt   the same logic in Siemens SCL, Modbus TCP with MB_CLIENT
   |
   |-- codesys/src/*.st     port to CODESYS ST, runs in the CODESYS simulation
   |      |                 with a simple simulated plant, 75 checks, operator panel
@@ -107,16 +112,16 @@ times faster than real time. Details: [codesys/README.md](codesys/README.md).
 
 | Part | State |
 |------|-------|
-| Specification, I/O list, algorithm, test plan | written |
+| CODESYS program (codesys/) | runs in the CODESYS simulation, 75 checks pass, operator panel |
+| Unity twin (unity/) | replay and live with CODESYS, 16 EditMode tests pass |
 | Python reference logic (sim/peak.py) | done, 54 unit tests pass |
 | Modbus TCP simulator (sim/modbus_sim.py, sim/plant.py) | done, 12 unit tests and 2 end-to-end tests pass, tested on localhost only |
 | Property and fuzz tests (sim/test_monkey.py) | done, see Tests |
-| PLC program (plc/) | written, not compiled yet: TIA Portal is not installed. Compared line by line with sim/peak.py after each change. |
-| CODESYS port (codesys/) | runs in the CODESYS simulation, 75 checks pass, operator panel |
-| Unity twin (unity/) | replay and live with CODESYS, 16 EditMode tests pass |
 | Browser replay (web/) | three simulated days, checked against a fresh model run |
-| PLCSIM tests (docs/04-test-plan.md) | not run yet |
-| HMI (docs/05-hmi.md) | screens specified, not built |
+| Specification, I/O list, algorithm, test plan | written |
+| Siemens version (plc/) | written and compared line by line with sim/peak.py after each change, not compiled yet. PLCSIM tests and WinCC screens not done. See [docs/tia-notes.md](docs/tia-notes.md). |
+
+All of it is tested in simulation only, with no real hardware.
 
 ## Folders
 
@@ -126,6 +131,7 @@ times faster than real time. Details: [codesys/README.md](codesys/README.md).
     docs/04-test-plan.md   33 test cases for PLCSIM against the simulator
     docs/05-hmi.md         WinCC Unified screens, tags, alarm texts, colours
     docs/learn.md          background for readers new to Siemens and Modbus
+    docs/tia-notes.md      Siemens version: importing, PLCSIM, instructions still to confirm
     sim/peak.py            decision logic in Python, the reference for the SCL
     sim/plant.py           factory model; run it to simulate one day
     sim/chart.py           draws that day as docs/day.svg and docs/intervals.svg
@@ -258,79 +264,6 @@ mapping in OB1 (availability from Modbus faults, sub-meter fallback,
 pressure switch) is not in peak.py but is copied in the PLC model of
 sim/test_monkey.py.
 
-## Importing the PLC sources (later, with TIA Portal)
-
-The files in plc/ are external source files. They are added under "External
-source files" and turned into blocks with "Generate blocks from source", in
-the order of their numbers: types, global DBs, the three FBs, instance DBs,
-OB1. Create the PLC tags (I/O names) by hand from docs/02-io-list.md first,
-because OB1 uses them.
-
-## PLCSIM and Modbus TCP
-
-The PLC talks Modbus TCP to the simulator on the PC. Traffic between a
-simulated CPU and the PC needs PLCSIM Advanced, which is part of the trial
-license; standard PLCSIM is not expected to pass it (to confirm when
-installing). Until then only the Python side runs.
-
-## Siemens instructions used, and what has been checked
-
-Checked against Siemens application example 102020340, "Modbus/TCP with
-MB_CLIENT and MB_SERVER", V3.0 (07/2019):
-
-- MB_CLIENT parameters REQ, DISCONNECT, MB_MODE (USInt), MB_DATA_ADDR (UDInt),
-  MB_DATA_LEN (UInt), MB_DATA_PTR (Variant), CONNECT (Variant) and outputs
-  DONE, BUSY, ERROR, STATUS (Word).
-- REQ is level-controlled: requests are sent as long as it is TRUE.
-- MB_MODE 101-116 selects the function code directly, with a 0-based address.
-- One instance and one connection ID per server connection.
-- TCON_IP_v4 fields: InterfaceId, ID (1-4095), ConnectionType 11 (TCP),
-  ActiveEstablished, RemoteAddress.ADDR[1..4], RemotePort, LocalPort (0 = any).
-- The data buffer may be in a global DB with optimized access.
-
-Not checked yet (to confirm in the TIA Portal help or by compiling):
-
-1. MB_MODE 104/106 not confirmed by Siemens docs; the example only lists
-   103 and 116. Fallback: MB_MODE 0 with MB_DATA_ADDR 30001 (read input
-   registers) and MB_MODE 1 with MB_DATA_ADDR 40001 (write holding register).
-2. MB_CLIENT on the CPU 1214C G2 and its number of parallel connections.
-3. The exact formal parameter names of MB_CLIENT in the TIA V21 version (the
-   example shows them through a wrapper FB).
-4. CONNECT and MB_DATA_PTR pointing into the global DB "LW_Comm", and DB start
-   values for TCON_IP_v4 (HW_ANY, CONN_OUC) written as plain numbers.
-5. InterfaceId 64 must match the HW ID of the 1214C G2 PROFINET port
-   (device configuration, system constants).
-6. RD_SYS_T and RD_LOC_T: call form `#ret := RD_SYS_T(OUT => #now);` and
-   the meaning of the return value. OB1 treats a negative value (16#8xxx)
-   as an error: for RD_SYS_T it skips the per-second logic and sets F10, for
-   RD_LOC_T it stores the UTC time in the log instead. That RD_SYS_T returns
-   UTC is also to be confirmed. Local time needs the time zone set in the
-   CPU.
-7. TON_TIME as the type of a multi-instance TON in SCL.
-8. Conversions SHL, WORD_TO_DWORD, DWORD_TO_DINT, DWORD_TO_UDINT,
-   DINT_TO_REAL, INT_TO_WORD, USINT_TO_DINT, DINT_TO_INT, and MIN/MAX with
-   named parameters IN1/IN2.
-9. VAR CONSTANT in an FB, RETURN inside a REGION, and the OB1 inputs
-   Initial_Call and Remanence.
-10. Source file format: TYPE in .udt, DATA_BLOCK in .db, and instance DBs
-    declared in a source file.
-11. Retentive memory: "LW_Data" is NON_RETAIN in this version, so HMI changes
-    to Par and the log are lost at power-off. Decide in TIA which parts to
-    make retentive.
-12. MB_CLIENT receive timeout: LW_Modbus sets the static tag `Rcv_Timeout`
-    of each instance to 0.5 (seconds, Real). The name and unit come from
-    third-party descriptions, not from Siemens documents, and the defaults
-    given there differ. If the tag does not exist, delete that region; the
-    meter then needs a longer fault time than 5 s (test T27).
-13. That BUSY of MB_CLIENT stays TRUE until a reply or the receive timeout,
-    so LW_Modbus can wait for it before starting the next job.
-14. WORD_TO_INT for the wallbox "current in use" register.
-15. WinCC Unified: the control names in docs/05-hmi.md, and whether a
-    discrete alarm can be triggered by a Bool tag or needs a Word and a bit
-    number.
-16. Rounding of the 32-bit Real energy sum: the 0.1 kW band (spec section 6)
-    is based on a Python model of 32-bit arithmetic, not on the PLC.
-
 ## Facts and sources
 
 - Capacity charge = capacity price x highest load of the year:
@@ -342,6 +275,11 @@ Not checked yet (to confirm in the TIA Portal help or by compiling):
   "SG Ready" (checked December 2026).
 - The Modbus register map, the plant data and the grid price are examples
   made up for this project.
+
+## Tools
+
+CODESYS V3.5 SP22 Patch 3 (integrated simulation), Unity 6000.3, Python 3.12
+(standard library only), ffmpeg for the videos.
 
 ## License
 
