@@ -149,6 +149,34 @@ to test the link without Unity. The log is `live.log`, or
 ## Native operator panel
 
 Open `Lastwaechter-HMI.project`, log in to the simulation, start and open
-Application > OperatorPanel. It has eight readouts and eight checkboxes. The
-pressure checkbox is the pressure switch: unchecked means low pressure. The
-panel compiles; its layout has not been checked by eye.
+Application > OperatorPanel (1000 x 760 pixels).
+
+| Area | Shows |
+|---|---|
+| Header | Mode (OFF, AUTO, MANUAL) and the simulated time |
+| Alarm | The most important active alarm, red for F01 to F07 and F10, yellow for F08, grey for F09 and M01, with the number of further alarms |
+| Next step | What to do now, e.g. `Read the log to find what ran, then press Acknowledge F07.` |
+| 15-minute average | Forecast with `BELOW LIMIT` or yellow `ABOVE LIMIT`, target, peak limit (click to change, 50 to 400 kW), grid power, power to take off, time in the quarter hour, last quarter hour with `VALID`/`INVALID`, shed actions |
+| Loads | Per load in shed order: name, state (`[#] ON`, `[ ] SHED`, `[#] LIMITED 6 A`, `FORCED ON (pressure low)`, red `NO COMM`), power and time in this state; set current of both wallboxes |
+| Alarms | F01 to F10 and M01 with their text; an active one turns red or yellow (grey frame for F09 and M01) and reads `ACTIVE` |
+| Controls | Switches `§14a dimming signal: off/ON` and `Air pressure: OK/LOW`, push button `Acknowledge F07`, base load field (click to change) |
+| Fault simulation | Switches for grid meter fault (F01), freeze meter (F03), wallbox 1 fault (F05), wallbox 2 fault (F06) and the simulated clock (running/PAUSED) |
+
+Build.cmd draws the panel from `panel.py` (the list `LAYOUT`: position, size,
+text, variable and colour of every element) and saves a copy to
+`OperatorPanel.export`. To change the panel, edit `LAYOUT` and run Build.cmd.
+The texts come from the program `PanelText` (`src/PanelText.st`). It only reads
+PLC_PRG, so the peak load logic does not depend on it. `test_simulation.py`
+checks the texts for several states.
+
+Look: grey background (ISA-101). Colour only for an abnormal state: red with a
+white square for a fault, yellow with a black circle for a warning. Every state
+is also written as a word. Fields you can type into have a dark frame and a
+note such as "click to change".
+
+Project Environment dialog: Build.cmd opens the saved HMI project again with all
+updates (visualization profile, symbols, libraries), saves it and checks that a
+second open finds nothing to update (build.log: `updates on second open:
+False`). So the dialog and the changed mark (*) should not appear on opening.
+If they still do, choose "Set all to newest" and save once.
+

@@ -31,6 +31,14 @@ def test(plc):
     def near(k,v,tol):
         actual=float(read(k))
         done(k,actual,abs(actual-v)<=tol,'%s +-%s'%(v,tol))
+    def shown(k,v):
+        # a display text or flag of the operator panel, from the PanelText program
+        want="'%s'"%v if isinstance(v,str) else str(v).upper()
+        for i in range(30):
+            actual=str(plc.read_value('PanelText.'+k)).strip()
+            if actual==want:break
+            se.system.delay(110)
+        done('PanelText.'+k,actual,actual==want,want)
     def step(n):
         s0=int(read('secOfDay'))
         for i in range(n):
@@ -102,6 +110,12 @@ def test(plc):
     check('LW_Data.Alarm.F05_Wb1Comm','TRUE',90)
     check('LW_Data.Alarm.F06_Wb2Comm','TRUE')
     check('LW_Data.Loads[2].Available','FALSE')
+    shown('alarmText','F05 Wallbox 1 not under control, and 2 more in the list')
+    shown('hideRed',False)
+    shown('hideAlarm[6]',False)
+    shown('loadState[2]','NO COMM')
+    shown('hideNoComm[2]',False)
+    shown('loadState[1]','NO COMM')
     write('Wb1Stuck','FALSE')
     write('Wb2Stuck','FALSE')
     check('LW_Data.Alarm.F05_Wb1Comm','FALSE')
@@ -113,6 +127,9 @@ def test(plc):
     write('LW_Data.Loads[1].ManualShed','TRUE')
     step(1)
     check('LW_Data.Wb2Set_A','0')
+    shown('modeText','MANUAL')
+    shown('loadState[1]','[ ] SHED')
+    shown('nextText','Mode MANUAL: loads are shed only by hand.')
     write('LW_Data.Loads[1].ManualShed','FALSE')
     step(59)
     check('LW_Data.Wb2Set_A','0')
@@ -128,6 +145,8 @@ def test(plc):
     note('-- test_f10_clock_not_set')
     write('SimYear','2024')
     check('LW_Data.Alarm.F10_ClockNotSet','TRUE')
+    shown('alarmText','F10 PLC clock not set')
+    shown('nextText','Set the PLC clock. Until then the quarter hours do not match the meter.')
     check('DQ_AlarmRelay','FALSE')
     write('SimYear','2025')
     check('LW_Data.Alarm.F10_ClockNotSet','FALSE')
@@ -162,6 +181,9 @@ def test(plc):
     check('LW_Data.Records[%d].Valid'%last,'TRUE')
     near('LW_Data.Records[%d].PAvg_kW'%last,163.0,0.01)
     check('LW_Data.Alarm.F07_LimitExceeded','TRUE')
+    shown('alarmText','F07 15-min limit exceeded')
+    shown('nextText','Read the log to find what ran, then press Acknowledge F07.')
+    shown('validText','VALID')
     write('DI_BtnAck','TRUE')
     check('LW_Data.Alarm.F07_LimitExceeded','FALSE')
     write('DI_BtnAck','FALSE')
@@ -185,6 +207,9 @@ def test(plc):
 
     note('-- free-running clock: dim, meter faults, shedding, pressure override')
     fresh()
+    shown('alarmText','No active alarm')
+    shown('hideRed',True)
+    shown('modeText','AUTO')
     write('DI_14aDim','TRUE')
     check('DQ_LampDim','TRUE')
     check('LW_Data.Wb1Set_A','6')
@@ -202,6 +227,9 @@ def test(plc):
     write('DI_CompPressOk','FALSE')
     check('DQ_CompBlock','FALSE')
     check('LW_Data.Alarm.F09_CompForcedOn','TRUE')
+    shown('loadState[4]','FORCED ON (pressure low)')
+    shown('pressText','LOW')
+    shown('hideAlarm[9]',False)
     note('Lastwaechter SIMULATION PASS, %d checks'%checks[0])
 
 n='Lastwaechter'
