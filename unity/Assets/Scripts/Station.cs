@@ -240,7 +240,8 @@ public partial class Station : MonoBehaviour
         SetLamp("lamp_fault", lampRenderers["lamp_fault"], LampFault(f));
 
         meterText.text = $"{f.grid:0.00} kW";
-        plcText.text = $"{Clock(f.t)}\nFC  {f.pred:0.0} kW\nLIM {f.limit:0} kW";
+        // The PLC's own display: no forecast while the grid meter value is not valid.
+        plcText.text = $"{Clock(f.t)}\nFC  {(live && MeterInvalid(plcAlarms) ? "--" : f.pred.ToString("0.0", CultureInfo.InvariantCulture))} kW\nLIM {f.limit:0} kW";
         compText.text = f.forceComp > 0 ? "FORCED ON" : f.shedComp > 0 ? "BLOCKED" : (f.comp > 0 ? "RUN " : "STBY ") + p.needle.ToString("0.0", CultureInfo.InvariantCulture) + " bar";
         hpText.text = f.shedHp > 0 ? "SG1 OFF" : f.hp.ToString("0.0", CultureInfo.InvariantCulture) + " kW";
     }
@@ -315,6 +316,7 @@ public partial class Station : MonoBehaviour
         pose = Settled(Row);
         InitLive();
         Aim(true);
+        StartCoroutine(FitWindow());
         if (qa) StartCoroutine(Verify());
         if (record != null) StartCoroutine(Record());
     }
@@ -322,7 +324,8 @@ public partial class Station : MonoBehaviour
     void Aim(bool snap)
     {
         float w = Screen.width;
-        lens.rect = w > 800 ? new Rect(PanelWidth / w, 0, 1 - PanelWidth / w, 1) : new Rect(0, 0, 1, 1);
+        float panel = PanelPixels;
+        lens.rect = w > 2 * panel ? new Rect(panel / w, 0, 1 - panel / w, 1) : new Rect(0, 0, 1, 1);
         var v = Views[view];
         float dt = record != null ? 1 / 30f : Time.unscaledDeltaTime;
         float k = snap ? 1 : 1 - Mathf.Exp(-1.6f * dt);   // a gentle glide of about two seconds

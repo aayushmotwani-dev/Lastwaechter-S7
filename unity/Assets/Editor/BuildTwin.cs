@@ -143,7 +143,7 @@ public static class BuildTwin
     public static void Build()
     {
         BuildScene();
-        PlayerSettings.productName = Name;
+        PlayerSettings.productName = Name + " Twin";   // window title
         PlayerSettings.companyName = "Aayush Motwani";
         PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
         PlayerSettings.defaultScreenWidth = 1280;

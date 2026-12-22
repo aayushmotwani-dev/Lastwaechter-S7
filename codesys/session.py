@@ -2,7 +2,7 @@
 # Runs in the CODESYS IronPython 2.7 runtime. Protocol: see README.md, "Live link".
 import scriptengine as se
 import os,sys,shutil,tempfile,traceback,time,re
-from System.Diagnostics import Process
+from System.Diagnostics import Process,ProcessStartInfo
 from System.Net import IPAddress
 from System.Net.Sockets import TcpListener
 from System.IO import StreamReader,StreamWriter
@@ -18,7 +18,12 @@ def note(v):
  log.write(str(v)+'\n')
  log.flush()
 tmp=tempfile.mkdtemp(prefix='UnityPLC')
-fields=('Hmi.stepNo DQ_ClampClose DQ_PinsDown DI_GuardClosed DI_PartPresent DQ_TestPower Hmi.uNow Hmi.iNow Hmi.luxNow DQ_LampGreen DQ_LampYellow DQ_LampRed DI_RejectSlot Hmi.okCount Hmi.nokCount Hmi.warning Hmi.fault' if lt else 'secOfDay Meters.GridP_kW IntervalFB.Pred_kW DQ_CompBlock DQ_HpSG1 LW_Data.Wb1Set_A LW_Data.Wb2Set_A DQ_LampDim DQ_LampShed DQ_LampFault Meters.GridE_Wh LW_Data.Alarm.F09_CompForcedOn').split()+['PlcMs']
+fields=('Hmi.stepNo DQ_ClampClose DQ_PinsDown DI_GuardClosed DI_PartPresent DQ_TestPower Hmi.uNow Hmi.iNow Hmi.luxNow DQ_LampGreen DQ_LampYellow DQ_LampRed DI_RejectSlot Hmi.okCount Hmi.nokCount Hmi.warning Hmi.fault'
+ ' DI_ClampClosed DI_ClampOpen DI_PinsDown DI_PinsUp DQ_StartLamp DQ_RejectUnlock DQ_Horn DI_EStopOk' if lt else
+ 'secOfDay Meters.GridP_kW IntervalFB.Pred_kW DQ_CompBlock DQ_HpSG1 LW_Data.Wb1Set_A LW_Data.Wb2Set_A DQ_LampDim DQ_LampShed DQ_LampFault Meters.GridE_Wh'
+ ' LW_Data.Alarm.F01_MeterComm LW_Data.Alarm.F02_MeterRange LW_Data.Alarm.F03_MeterFrozen LW_Data.Alarm.F04_SubComm LW_Data.Alarm.F05_Wb1Comm'
+ ' LW_Data.Alarm.F06_Wb2Comm LW_Data.Alarm.F07_LimitExceeded LW_Data.Alarm.F08_NoReserve LW_Data.Alarm.F09_CompForcedOn LW_Data.Alarm.F10_ClockNotSet'
+ ' IntervalFB.Elapsed_s IntervalFB.Energy_kWh IntervalFB.Record.PAvg_kW IntervalFB.Record.Valid').split()+['PlcMs']
 START_TOD=7*3600   # the Lastwaechter live day starts at 07:00, when the base load is high
 if not lt:
  # One source for the day profile: BASE_PROFILE is read from sim/plant.py,
@@ -41,7 +46,7 @@ def snapshot(p):
  lines=["UnityBuf := '';"]
  for key in fields:
   if key=='PlcMs':expr='TO_STRING(TIME_TO_UDINT(TIME()))'
-  elif key.startswith(('DI_','DQ_','LW_Data.Alarm')):expr="SEL("+key+",'0','1')"
+  elif key.startswith(('DI_','DQ_','LW_Data.Alarm')) or key.endswith('.Valid'):expr="SEL("+key+",'0','1')"
   else:expr='TO_STRING('+key+')'
   lines.append("UnityBuf := CONCAT(UnityBuf, "+expr+");")
   if key!=fields[-1]:lines.append("UnityBuf := CONCAT(UnityBuf, ' ');")
@@ -58,7 +63,15 @@ def loop(plc):
  port=listener.LocalEndpoint.Port
  # LIVE_PLAYER replaces the Unity player, to test the link without Unity.
  exe=os.environ.get('LIVE_PLAYER') or os.path.join(root,'LocalDemo',name+'.exe')
- proc=Process.Start(exe,'-livePort %d -screen-fullscreen 0 -logFile "%s"%s'%(port,os.path.join(here,'live-player.log'),' -testLoop' if qa else ''))
+ psi=ProcessStartInfo(exe,'-livePort %d -screen-fullscreen 0 -logFile "%s"%s'%(port,os.path.join(here,'live-player.log'),' -testLoop' if qa else ''))
+ psi.UseShellExecute=False
+ # A compatibility layer of the IDE (such as DPI scaling) would be inherited
+ # and make Windows stretch the player's window, so its text comes out blurred.
+ layer=os.environ.get('__COMPAT_LAYER')
+ if layer:
+  note('Not passed to the player: __COMPAT_LAYER='+layer)
+  psi.EnvironmentVariables.Remove('__COMPAT_LAYER')
+ proc=Process.Start(psi)
  note('Player PID %d, port %d'%(proc.Id,port))
  last=started=time.time()
  count=0
@@ -66,6 +79,7 @@ def loop(plc):
  tod=START_TOD
  wh=None
  prior=None
+ longest=0
  try:
   while not proc.HasExited:
    if time.time()-last>35:raise RuntimeError('No player heartbeat')
@@ -105,10 +119,18 @@ def loop(plc):
     put('Meters.GridE_Wh',int(wh))
     for k,b in zip('DI_14aDim DI_CompPressOk Meters.MeterFault'.split(),a[6:9]):put(k,'TRUE' if b else 'FALSE')
     put('LW_Data.Par.Limit_kW',a[9])
+    put('DI_BtnAck','TRUE' if a[10] else 'FALSE')
     put('ManualMeter','TRUE')
     put('PauseClock','TRUE')
     put('StepOnce','TRUE')
-   if count==0 or not lt or a!=prior:plc.write_prepared_values()
+   if count==0 or not lt or a!=prior:
+    try:plc.write_prepared_values()
+    except ValueError as e:
+     # CODESYS sometimes drops an old reference in its prepared list after
+     # a few minutes online. Prepare every value again and write once more.
+     note('Write retried after: %s (%d prepared)'%(str(e).splitlines()[0],len(plc.get_prepared_expressions())))
+     for k,v in prev.items():plc.set_prepared_value('PLC_PRG.'+k,str(v))
+     plc.write_prepared_values()
    prior=a
    # Lichttest runs free in real time; this wait only gives the write one scan.
    se.system.delay(20)
@@ -121,6 +143,8 @@ def loop(plc):
     se.system.delay(10)
    else:raise ValueError('Snapshot '+state)
    if not lt:tod=int(values[0])
+   # UnityState is a STRING(255): a longer reply would be cut and fail above.
+   longest=max(longest,len(state))
    writer.WriteLine(state)
    if count%30==0 or qa:note(str(count)+' '+state)
    count+=1
@@ -128,9 +152,9 @@ def loop(plc):
  finally:
   if client:client.Close()
   listener.Stop()
- note('Exchanges %d in %.1f s, player exit %d'%(count,time.time()-started,proc.ExitCode))
+ note('Exchanges %d in %.1f s, player exit %d, longest reply %d of 255 characters'%(count,time.time()-started,proc.ExitCode,longest))
  if qa:
-  assert count>5 and proc.ExitCode==0
+  assert count>5 and proc.ExitCode==0 and longest<255
   note('CLOSED LOOP PASS')
 p=None
 try:

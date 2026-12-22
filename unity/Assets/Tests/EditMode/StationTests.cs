@@ -113,18 +113,81 @@ public class StationTests
         Assert.AreEqual(0f, p.compRps);
     }
 
+    // secOfDay GridP Pred CompBlock HpSG1 Wb1Set Wb2Set LampDim LampShed LampFault GridE_Wh
+    // F01..F10, Elapsed_s Energy_kWh Record.PAvg_kW Record.Valid PlcMs
+    const string Snap = "25238 173.0 172.5 1 0 6 0 1 1 1 2326 1 0 0 0 0 0 1 0 1 0 450 18.75 151.25 1 773350878";
+
     [Test]
     public void SnapshotMapsToTheFrame()
     {
         Assert.IsFalse(Station.TryParse("25200 173 173 1", Station.SnapshotFields, out _));
-        Assert.IsTrue(Station.TryParse("25238 173.0 172.5 1 0 6 0 1 1 0 2326 0 773350878", Station.SnapshotFields, out var r));
-        var f = new Station.Frame();
+        Assert.IsTrue(Station.TryParse(Snap, Station.SnapshotFields, out var r));
+        var f = new Station.Frame { peak = float.NaN };
         var lamps = new float[3];
-        Station.Receive(f, lamps, r);
+        int bits = Station.Receive(f, lamps, r);
         Assert.AreEqual((25238f, 173f, 172.5f), (f.t, f.grid, f.pred));
         Assert.AreEqual((1f, 0f), (f.shedComp, f.shedHp));
         Assert.AreEqual((0f, 1f), (f.shedWb1, f.shedWb2));
         Assert.AreEqual((1f, 0f), (f.limWb1, f.limWb2));
-        CollectionAssert.AreEqual(new[] { 1f, 1f, 0f }, lamps);
+        CollectionAssert.AreEqual(new[] { 1f, 1f, 1f }, lamps);
+        Assert.AreEqual(1 | Station.F07Bit | Station.F09Bit, bits, "F01, F07, F09");
+        Assert.AreEqual(1f, f.forceComp);
+        Assert.AreEqual(150f, f.avg, 1e-3f, "18.75 kWh in 450 s");
+        Assert.AreEqual(151.25f, f.peak);
+    }
+
+    [Test]
+    public void PeakKeepsTheHighestValidClosedQuarter()
+    {
+        var f = new Station.Frame { peak = float.NaN };
+        var lamps = new float[3];
+        float[] Line(float pavg, int valid)
+        {
+            Station.TryParse(Snap, Station.SnapshotFields, out var r);
+            r[23] = pavg; r[24] = valid;
+            return r;
+        }
+        Station.Receive(f, lamps, Line(0, 0));
+        Assert.IsNaN(f.peak, "no closed quarter yet");
+        Station.Receive(f, lamps, Line(140, 1));
+        Station.Receive(f, lamps, Line(190, 0));   // invalid quarter: meter fault during it
+        Station.Receive(f, lamps, Line(120, 1));
+        Assert.AreEqual(140f, f.peak);
+    }
+
+    [Test]
+    public void AlarmTextsFollowTheHmiDocument()
+    {
+        Assert.IsEmpty(Station.AlarmLines(0));
+        var all = Station.AlarmLines(0x3FF);
+        Assert.AreEqual(10, all.Count);
+        CollectionAssert.AreEquivalent(new[] { "F01 Grid meter does not answer", "F02 Grid power implausible", "F03 Grid meter frozen",
+            "F04 Sub-meter does not answer", "F05 Wallbox 1 not under control", "F06 Wallbox 2 not under control",
+            "F07 15-min limit exceeded", "F08 No reserve", "F09 Compressor forced on", "F10 PLC clock not set" }, all.Select(a => a.text));
+        Assert.AreEqual(Station.AlarmClass.Warning, all.Single(a => a.text.StartsWith("F08")).cls);
+        Assert.AreEqual(Station.AlarmClass.Info, all.Single(a => a.text.StartsWith("F09")).cls);
+        Assert.AreEqual(Station.AlarmClass.Alarm, all.First().cls, "alarms first");
+        Assert.AreEqual("F09 Compressor forced on", Station.AlarmLines(Station.F09Bit).Single().text);
+        StringAssert.Contains("6.0 bar", Station.F09Reason(5.6f));
+        StringAssert.Contains("5.60 bar", Station.F09Reason(5.6f));
+    }
+
+    [Test]
+    public void MeterFaultMakesTheValuesInvalid()
+    {
+        Assert.IsTrue(Station.MeterInvalid(1));        // F01
+        Assert.IsTrue(Station.MeterInvalid(1 << 2));   // F03
+        Assert.IsFalse(Station.MeterInvalid(Station.F07Bit | Station.F09Bit));
+        Assert.AreEqual("--", Station.Value(142f, false));
+        Assert.AreEqual("--", Station.Value(float.NaN, true));
+        Assert.AreEqual("142.0", Station.Value(142f, true));
+    }
+
+    [Test]
+    public void PanelScalesWithTheWindow()
+    {
+        Assert.AreEqual(1f, Station.UiScale(1280, 720));
+        Assert.AreEqual(2f, Station.UiScale(2600, 1520), 0.01f);
+        Assert.LessOrEqual(Station.UiScale(1000, 2000) * Station.PanelWidth, 1000 * 0.42f + 0.01f);
     }
 }

@@ -111,22 +111,33 @@ Protocol, lock-step over TCP on 127.0.0.1:
 - `session.py` listens on the port it passes with `-livePort`. The player
   connects once and keeps the connection.
 - The player sends one line: integers separated by one space, ending in `\n`:
-  `gridW compW hpW wb1W wb2W energyWh dim14a pressureOk meterFault limitKW`.
-  Powers are in W, the three flags are 0 or 1.
+  `gridW compW hpW wb1W wb2W energyWh dim14a pressureOk meterFault limitKW ack`.
+  Powers are in W, the four flags are 0 or 1. `ack` is the acknowledge button
+  I0.2 (`DI_BtnAck`), 1 for one exchange; it clears a latched F07.
 - `session.py` takes the load powers from the line. It replaces the player's
   base load with the base load of `sim/plant.py` (`BASE_PROFILE`) at the PLC's
   time of day; anything the player adds above its own 87 kW base, such as its
   "Base 165 kW" button, stays as an extra load. It integrates its own energy
   counter from the first `energyWh`. Then it writes the values, advances the
-  PLC clock by one second (`StepOnce`) and answers with one line: `secOfDay
-  GridP_kW Pred_kW CompBlock HpSG1 Wb1Set_A Wb2Set_A LampDim LampShed
-  LampFault GridE_Wh F09 PlcMs`. Booleans are 0 or 1, powers are decimals with
-  a point.
+  PLC clock by one second (`StepOnce`) and answers with one line of 26 values:
+  `secOfDay GridP_kW Pred_kW CompBlock HpSG1 Wb1Set_A Wb2Set_A LampDim
+  LampShed LampFault GridE_Wh F01 F02 F03 F04 F05 F06 F07 F08 F09 F10
+  Elapsed_s Energy_kWh PAvg_kW Valid PlcMs`. F01 to F10 are the bits of
+  `LW_Data.Alarm`. `Elapsed_s` and `Energy_kWh` are the running quarter hour in
+  `IntervalFB`; the twin shows `Energy_kWh * 3600 / Elapsed_s` as the average
+  so far. `PAvg_kW` and `Valid` are `IntervalFB.Record`, the last closed
+  quarter hour. The PLC keeps no day peak, so the twin keeps the highest valid
+  closed quarter it has seen. Booleans are 0 or 1, powers are decimals with a
+  point.
+- `UnityState` is a STRING(255). The longest reply of the run is written to the
+  log; the test fails if it reaches 255 characters (94 in the last run).
 - The player sends the next line only after it has the answer. The session ends
   when the player closes the connection or exits. If no line arrives for 35 s,
   the session stops with an error.
 
-Timing: one exchange is one simulated second and takes about 200 ms on this PC.
+Timing: one exchange is one simulated second and takes about 200 ms on this PC,
+so the PLC clock runs about five times faster than real time. The panel shows
+the measured rate.
 The live day starts at 07:00, when the base load of the profile is 120 kW.
 `secOfDay` is the simulated time; `PlcMs` is the PLC uptime in ms at the moment
 of the answer.

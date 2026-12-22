@@ -6,4 +6,4 @@ if not exist "LocalDemo\Lastwaechter.exe" (
   pause
   exit /b 1
 )
-start "" /D "%CD%\LocalDemo" "%CD%\LocalDemo\Lastwaechter.exe" -screen-fullscreen 0 -screen-width 1280 -screen-height 720
+start "" /D "%CD%\LocalDemo" "%CD%\LocalDemo\Lastwaechter.exe" -screen-fullscreen 0

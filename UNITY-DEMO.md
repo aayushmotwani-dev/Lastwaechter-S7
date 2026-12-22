@@ -14,11 +14,15 @@ The panel puts the quarter hour first: the forecast against the limit, the avera
 
 In the scene the fans spin while compressor and heat pump draw power, the heat pump fan slower at 4.2 kW. A car is parked while the model says a car is there; its cable and wallbox light glow while it charges. The gauge on the tank shows the air pressure, the meter and the device displays show the values of the row. The three lamps on the PLC cabinet are dim input, load shed and fault. Fan speeds are scaled down so the blades stay visible.
 
+The window opens centred and sized to the screen and can be resized or maximised. The panel text grows with the window height.
+
 The model writes one row every 10 simulated seconds. A load flag acts in the plant one second later, so a row can show a load as shed that still draws its power.
 
 ## Live with CODESYS
 
-Start-Live.cmd runs the same player against the CODESYS integrated simulation, one simulated second per exchange. That is still a desktop simulation, not a Siemens PLC. In live mode the twin is the plant: it runs compressor, heat pump and wallboxes from the PLC outputs, and the panel offers limit, extra load, dim input, air leak and meter fault. The auto demo holds each stage for 30 s.
+Start-Live.cmd runs the same player against the CODESYS integrated simulation, one simulated second per exchange. That is still a desktop simulation, not a Siemens PLC. In live mode the twin is the plant: it runs compressor, heat pump and wallboxes from the PLC outputs, and the panel offers limit, extra load, dim input, air leak and meter fault as rows of choices; the current one is dark. The auto demo holds each stage for 30 s; choose By hand to act yourself. The PLC clock runs about five times faster than real time (one exchange is one PLC second), and the panel shows the measured rate.
+
+Alarms F01 to F10 are read from the PLC and shown with the texts of docs/05-hmi.md. While the grid meter is faulty (F01 to F03), forecast, average, reserve and grid power show "--", because the PLC is working with its last good value. F09 stays on after the air leak is stopped until the pressure switch closes again at 6.0 bar; the alarm line says so and shows the pressure. F07 latches; "Acknowledge alarms (I0.2)" clears it and is framed as the next step while F07 is on. The average so far comes from the PLC's running quarter hour. The PLC keeps no day peak, so the twin keeps the highest valid closed quarter hour it has seen since the start of the session.
 
 ## Rebuild
 
