@@ -342,3 +342,7 @@ Not checked yet (to confirm in the TIA Portal help or by compiling):
   "SG Ready" (checked December 2026).
 - The Modbus register map, the plant data and the grid price are examples
   made up for this project.
+
+## License
+
+MIT, see [LICENSE](LICENSE). The Poly Haven files in `unity/Assets/ThirdParty` are CC0 and keep their own licence.
