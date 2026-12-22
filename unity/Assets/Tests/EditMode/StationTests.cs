@@ -190,4 +190,49 @@ public class StationTests
         Assert.AreEqual(2f, Station.UiScale(2600, 1520), 0.01f);
         Assert.LessOrEqual(Station.UiScale(1000, 2000) * Station.PanelWidth, 1000 * 0.42f + 0.01f);
     }
+
+    // A turning part must stay in its own plane: the compressor fan under its
+    // grille (world Y), the heat pump fan and the gauge needle in the front (world Z).
+    [TestCase("CompFan", 1), TestCase("HpFan", 2), TestCase("Needle", 2)]
+    public void TurningPartsStayInTheirPlane(string part, int axis)
+    {
+        var plant = Object.Instantiate(UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Plant/Lastwaechter.fbx"));
+        try
+        {
+            var t = plant.GetComponentsInChildren<Transform>(true).First(x => x.name == part);
+            var rest = t.localRotation;
+            var (lo, hi) = Extent(t, axis);
+            foreach (float a in new[] { 30f, 90f, 135f })
+            {
+                t.localRotation = Station.Turn(rest, a);
+                var (l, h) = Extent(t, axis);
+                Assert.AreEqual(lo, l, 0.003f, part + " at " + a + " degrees");
+                Assert.AreEqual(hi, h, 0.003f, part + " at " + a + " degrees");
+            }
+        }
+        finally { Object.DestroyImmediate(plant); }
+    }
+
+    static (float, float) Extent(Transform t, int axis)
+    {
+        var b = t.GetComponentsInChildren<Renderer>(true).Select(r => r.bounds).Aggregate((x, y) => { x.Encapsulate(y); return x; });
+        return (b.min[axis], b.max[axis]);
+    }
+
+    // The gauge needle must swing across the dial, not spin about its own length.
+    [Test]
+    public void NeedleSwingsAcrossTheDial()
+    {
+        var plant = Object.Instantiate(UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Plant/Lastwaechter.fbx"));
+        try
+        {
+            var t = plant.GetComponentsInChildren<Transform>(true).First(x => x.name == "Needle");
+            var rest = t.localRotation;
+            var r = t.GetComponentInChildren<Renderer>();
+            float x0 = r.bounds.center.x;
+            t.localRotation = Station.Turn(rest, 90);
+            Assert.Greater(Mathf.Abs(r.bounds.center.x - x0), 0.02f);
+        }
+        finally { Object.DestroyImmediate(plant); }
+    }
 }

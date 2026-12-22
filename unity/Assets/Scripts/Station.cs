@@ -215,12 +215,16 @@ public partial class Station : MonoBehaviour
     public bool LampShed(Frame f) => plcLamps != null ? plcLamps[1] > 0 : f.AnyShed;
     public bool LampFault(Frame f) => plcLamps != null && plcLamps[2] > 0;   // the model day has no meter faults
 
+    // plant_fbx.py builds fans and the needle to turn about their Blender Z axis.
+    // The FBX export (Y up) makes that the local Y axis here, not Z.
+    public static Quaternion Turn(Quaternion rest, float degrees) => rest * Quaternion.AngleAxis(degrees, Vector3.up);
+
     public void Apply(Frame f, Pose p)
     {
-        compFan.localRotation = compRest * Quaternion.AngleAxis(p.compAngle, Vector3.forward);
-        hpFan.localRotation = hpRest * Quaternion.AngleAxis(p.hpAngle, Vector3.forward);
+        compFan.localRotation = Turn(compRest, p.compAngle);
+        hpFan.localRotation = Turn(hpRest, p.hpAngle);
         // 0 to 10 bar over 270 degrees, 5 bar straight up, clockwise as seen from the front.
-        needle.localRotation = needleRest * Quaternion.AngleAxis((Mathf.Clamp(p.needle, 0, 10) - 5) * 27, Vector3.forward);
+        needle.localRotation = Turn(needleRest, (Mathf.Clamp(p.needle, 0, 10) - 5) * 27);
 
         float breathe = 0.65f + 0.35f * Mathf.Sin(Time.unscaledTime * 2.4f);
         for (int i = 0; i < 2; i++)
