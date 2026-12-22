@@ -1,0 +1,4 @@
+﻿Project;Test;Model result;TIA result;Evidence
+Lastwaechter-S7;Limit 150 kW;96 intervals, highest average off 160.352 kW, automatic 140.852 kW, 37 shed events;Pending;
+Lastwaechter-S7;Limit 140 kW;96 intervals, highest average off 160.352 kW, automatic 132.293 kW, 45 shed events;Pending;
+Lastwaechter-S7;Limit 160 kW;96 intervals, highest average off 160.352 kW, automatic 148.876 kW, 30 shed events;Pending;

@@ -1,0 +1,114 @@
+<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>@TITLE@</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.45 "Segoe UI",Arial,sans-serif;color:#1A1A1A;background:#DCDCDC;font-variant-numeric:tabular-nums}
+header,#alarm,main{padding:10px max(14px,calc(50% - 560px))}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:#C8C8C8;border-bottom:1px solid #A0A0A0}
+header b{font-size:18px}
+.badge{font:700 12px Consolas,monospace;letter-spacing:.05em;padding:3px 8px;background:#7FD8E6}
+#time{font:14px Consolas,monospace;margin-left:auto}
+#alarm{font-weight:600;background:#E8E8E8;border-bottom:1px solid #A0A0A0;min-height:42px}
+#alarm.alarm{background:#B00020;color:#fff}#alarm.warn{background:#F2C200}#alarm.info{background:#7FD8E6}
+h1{font-size:clamp(22px,3vw,30px);margin:10px 0 2px}h2{font-size:16px;margin:0 0 8px}p{margin:6px 0}
+section{background:#E8E8E8;border:1px solid #A0A0A0;margin-top:12px}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px}
+button,select,a.btn{font:600 14px "Segoe UI",Arial,sans-serif;color:#1A1A1A;background:#B4B4B4;border:1px solid #808080;padding:8px 13px;cursor:pointer;text-decoration:none;display:inline-block}
+button:hover,select:hover,a.btn:hover{background:#F0F0F0}
+:focus-visible{outline:3px solid #1A1A1A;outline-offset:2px}
+#play{background:#505050;color:#fff;border-color:#505050}
+#zoom{margin-left:auto}
+canvas{width:100%;aspect-ratio:2.4;display:block;touch-action:pan-y;border-block:1px solid #A0A0A0}
+#events{border-bottom:1px solid #C8C8C8}#events button{padding:5px 10px;font-size:13px}
+input[type=range]{flex:1;min-width:120px;accent-color:#505050}
+#clock{font:14px Consolas,monospace}
+#stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:12px}
+article{background:#E8E8E8;border:1px solid #A0A0A0;padding:10px 12px}
+article small{color:#4A4A4A;font-size:13px}article b{display:block;font:600 clamp(16px,2vw,21px) Consolas,monospace;margin-top:4px}
+section.io{padding:12px}
+#watch{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:4px;margin-top:10px;font:13px Consolas,monospace}
+#watch div{display:flex;justify-content:space-between;gap:8px;padding:4px 8px;background:#DCDCDC}
+summary{cursor:pointer;margin-top:10px;font-weight:600}
+footer{margin:18px 0 26px;font-size:13px;color:#4A4A4A}
+@media(max-width:620px){canvas{aspect-ratio:1.5}button,select,a.btn{padding:7px 9px;font-size:13px}#seek{order:9;flex-basis:100%}#time{display:none}}
+</style>
+<header><b id="name"></b><span class="badge" id="badge"></span><span id="time"></span><button id="lang">EN</button></header>
+<div id="alarm" role="status"></div>
+<main>
+<h1 id="title"></h1><p id="lead"></p>
+<section>
+<div class="row"><select id="case" aria-label="Scenario"></select><button id="zoom"></button></div>
+<canvas id="scene" role="img" aria-label="Schematic"></canvas>
+<div id="events" class="row"></div>
+<div class="row"><button id="play"></button><button id="reset"></button><input id="seek" type="range" min="0" value="0" aria-label="Time"><span id="clock"></span><select id="speed" aria-label="Speed"><option value=".5">0.5x</option><option selected value="1">1x</option><option value="2">2x</option></select></div>
+</section>
+<div id="stats"></div><p id="hint"></p>
+<section class="io"><h2 id="ioTitle"></h2><p id="ioNote"></p><a class="btn" id="tagsCsv" download></a> <a class="btn" id="traceCsv" download></a>
+<details><summary id="ioSum"></summary><div id="watch"></div></details></section>
+<footer id="note"></footer>
+</main>
+<script>
+'use strict';
+// Replay only: every value comes from PAGE, which web/build.py records from the Python model.
+const PAGE=@PAGE@;
+@GEOMETRY@
+@SCENE@
+const $=id=>document.getElementById(id),cv=$('scene');
+let en=false,mode=0,pos=0,last=0,closeView=false,playing=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+const t=pair=>pair[en?1:0];
+const num=(x,d)=>{const s=x.toFixed(d);return en?s:s.replace('.',',')};
+const run=()=>PAGE.scenarios[mode];
+const SIGN={alarm:'\u25B2 ',warn:'\u25B2 ',info:'\u25A0 '};
+function draw(){
+ const frames=run().frames,i=Math.floor(pos),f=frames[i],v=view(f,i);
+ paint();
+ const a=v.alarm;
+ $('alarm').className=a?a[0]:'';
+ $('alarm').textContent=a?SIGN[a[0]]+a[1]:'\u25CB '+t(['Kein abnormaler Zustand','No abnormal state']);
+ $('stats').innerHTML=v.metrics.map(([k,x])=>'<article><small>'+k+'</small><b>'+x+'</b></article>').join('');
+ $('clock').textContent=$('time').textContent=clock(i);
+ $('seek').value=i;
+ $('play').textContent=playing?'\u2016 Pause':pos>=frames.length-1?t(['\u21BA Wiederholen','\u21BA Replay']):t(['\u25B6 Abspielen','\u25B6 Play']);
+ const io=PAGE.ioIndex===null?null:f[PAGE.ioIndex];
+ $('watch').innerHTML=PAGE.tags.map(([name,type,addr],j)=>'<div><span>'+addr+' '+name+'</span><span>'+
+  (io===null?type:type==='Bool'?(io[j]?'\u25A0 1':'\u25A1 0'):io[j])+'</span></div>').join('')
+}
+function init(){
+ document.documentElement.lang=en?'en':'de';$('lang').textContent=en?'DE':'EN';
+ $('name').textContent=PAGE.name;$('badge').textContent=t(['WIEDERGABE','REPLAY']);
+ $('title').textContent=t(PAGE.title);$('lead').textContent=t(PAGE.lead);
+ $('case').innerHTML=PAGE.scenarios.map(s=>'<option>'+t(s.name)+'</option>').join('');
+ $('case').selectedIndex=mode;$('seek').max=run().frames.length-1;
+ $('hint').textContent=t(run().hint);
+ $('reset').textContent=t(['Neu starten','Restart']);
+ $('zoom').textContent=t(PAGE.views[closeView?0:1]);
+ $('events').replaceChildren(...run().events.map(([i,s])=>{
+  const b=document.createElement('button');b.textContent=t(s);
+  b.onclick=()=>{playing=false;pos=i;draw()};return b
+ }));
+ $('ioTitle').textContent=t(['E/A-Liste und Modelldaten','I/O list and model data']);
+ $('ioNote').textContent=t(PAGE.ioNote);
+ $('tagsCsv').href=PAGE.files[0];$('tagsCsv').textContent='CSV: '+PAGE.tags.length+' Tags';
+ $('traceCsv').href=PAGE.files[1];$('traceCsv').textContent=t(['CSV: Modellverlauf','CSV: model trace']);
+ $('ioSum').textContent=t(PAGE.ioIndex===null?['Adressliste (der Verlauf hat keine E/A-Werte)','Address list (the trace has no I/O values)']:['Prozessabbild im Modell','I/O image in the model']);
+ $('note').textContent=t(PAGE.note);
+ draw()
+}
+function restart(){pos=0;last=0;playing=true;init()}
+$('lang').onclick=()=>{en=!en;init()};
+$('case').onchange=e=>{mode=e.target.selectedIndex;restart()};
+$('play').onclick=()=>{if(pos>=+$('seek').max)return restart();playing=!playing;last=0;draw()};
+$('seek').oninput=e=>{playing=false;pos=+e.target.value;draw()};
+$('zoom').onclick=()=>{closeView=!closeView;init()};
+$('reset').onclick=restart;window.onresize=draw;
+function tick(now){
+ if(playing){
+  const before=Math.floor(pos);
+  if(last)pos=Math.min(+$('seek').max,pos+Math.min(100,now-last)*+$('speed').value/PAGE.frameMs);
+  if(pos>=+$('seek').max)playing=false;
+  if(before!==Math.floor(pos)||!playing)draw();else paint()
+ }
+ last=now;requestAnimationFrame(tick)
+}
+init();requestAnimationFrame(tick)
+</script></html>

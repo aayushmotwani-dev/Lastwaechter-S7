@@ -1,0 +1,200 @@
+<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Lastwaechter-S7</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.45 "Segoe UI",Arial,sans-serif;color:#1A1A1A;background:#DCDCDC;font-variant-numeric:tabular-nums}
+header,#alarm,main{padding:10px max(14px,calc(50% - 560px))}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:#C8C8C8;border-bottom:1px solid #A0A0A0}
+header b{font-size:18px}
+.badge{font:700 12px Consolas,monospace;letter-spacing:.05em;padding:3px 8px;background:#7FD8E6}
+#time{font:14px Consolas,monospace;margin-left:auto}
+#alarm{font-weight:600;background:#E8E8E8;border-bottom:1px solid #A0A0A0;min-height:42px}
+#alarm.alarm{background:#B00020;color:#fff}#alarm.warn{background:#F2C200}#alarm.info{background:#7FD8E6}
+h1{font-size:clamp(22px,3vw,30px);margin:10px 0 2px}h2{font-size:16px;margin:0 0 8px}p{margin:6px 0}
+section{background:#E8E8E8;border:1px solid #A0A0A0;margin-top:12px}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px}
+button,select,a.btn{font:600 14px "Segoe UI",Arial,sans-serif;color:#1A1A1A;background:#B4B4B4;border:1px solid #808080;padding:8px 13px;cursor:pointer;text-decoration:none;display:inline-block}
+button:hover,select:hover,a.btn:hover{background:#F0F0F0}
+:focus-visible{outline:3px solid #1A1A1A;outline-offset:2px}
+#play{background:#505050;color:#fff;border-color:#505050}
+#zoom{margin-left:auto}
+canvas{width:100%;aspect-ratio:2.4;display:block;touch-action:pan-y;border-block:1px solid #A0A0A0}
+#events{border-bottom:1px solid #C8C8C8}#events button{padding:5px 10px;font-size:13px}
+input[type=range]{flex:1;min-width:120px;accent-color:#505050}
+#clock{font:14px Consolas,monospace}
+#stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:12px}
+article{background:#E8E8E8;border:1px solid #A0A0A0;padding:10px 12px}
+article small{color:#4A4A4A;font-size:13px}article b{display:block;font:600 clamp(16px,2vw,21px) Consolas,monospace;margin-top:4px}
+section.io{padding:12px}
+#watch{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:4px;margin-top:10px;font:13px Consolas,monospace}
+#watch div{display:flex;justify-content:space-between;gap:8px;padding:4px 8px;background:#DCDCDC}
+summary{cursor:pointer;margin-top:10px;font-weight:600}
+footer{margin:18px 0 26px;font-size:13px;color:#4A4A4A}
+@media(max-width:620px){canvas{aspect-ratio:1.5}button,select,a.btn{padding:7px 9px;font-size:13px}#seek{order:9;flex-basis:100%}#time{display:none}}
+</style>
+<header><b id="name"></b><span class="badge" id="badge"></span><span id="time"></span><button id="lang">EN</button></header>
+<div id="alarm" role="status"></div>
+<main>
+<h1 id="title"></h1><p id="lead"></p>
+<section>
+<div class="row"><select id="case" aria-label="Scenario"></select><button id="zoom"></button></div>
+<canvas id="scene" role="img" aria-label="Schematic"></canvas>
+<div id="events" class="row"></div>
+<div class="row"><button id="play"></button><button id="reset"></button><input id="seek" type="range" min="0" value="0" aria-label="Time"><span id="clock"></span><select id="speed" aria-label="Speed"><option value=".5">0.5x</option><option selected value="1">1x</option><option value="2">2x</option></select></div>
+</section>
+<div id="stats"></div><p id="hint"></p>
+<section class="io"><h2 id="ioTitle"></h2><p id="ioNote"></p><a class="btn" id="tagsCsv" download></a> <a class="btn" id="traceCsv" download></a>
+<details><summary id="ioSum"></summary><div id="watch"></div></details></section>
+<footer id="note"></footer>
+</main>
+<script>
+'use strict';
+// Replay only: every value comes from PAGE, which web/build.py records from the Python model.
+const PAGE={"name":"Lastwaechter-S7","frameMs":200,"ioIndex":null,"tags":[["DI_14aDim","Bool","%I0.0","Grid operator requests dimming (§14a)"],["DI_CompPressOk","Bool","%I0.1","Air pressure above minimum"],["DI_BtnAck","Bool","%I0.2","Acknowledge button pressed"],["DQ_CompBlock","Bool","%Q0.0","Holds the compressor off"],["DQ_HpSG1","Bool","%Q0.1","SG Ready contact 1 closed"],["DQ_HpSG2","Bool","%Q0.2","SG Ready contact 2 closed"],["DQ_LampDim","Bool","%Q0.3","Lamp \"§14a dimming active\""],["DQ_LampShed","Bool","%Q0.4","Lamp \"load shed\""],["DQ_LampFault","Bool","%Q0.5","Lamp \"fault\""],["DQ_AlarmRelay","Bool","%Q0.6","Collective fault relay energised = no fault"]],"scenarios":[{"name":["Grenzwert 150 kW","Limit 150 kW"],"limit":150,"hint":["Grenzwert 150 kW für den 15-Minuten-Mittelwert. Höchster Mittelwert ohne Regelung 160,35 kW um 08:00, mit Automatik 140,85 kW um 08:15. 37 Lastabwürfe am Tag.","Limit 150 kW for the 15-minute average. Highest average with control off 160.35 kW at 08:00, with automatic control 140.85 kW at 08:15. 37 shed events in the day."],"events":[[27,["Erster Abwurf","First shed"]],[32,["Spitze ohne Regelung","Peak, control off"]],[33,["Spitze Automatik","Peak, automatic"]],[40,["10:00 §14a-Dimmen","10:00 §14a dimming"]]],"frames":[[43.934,43.934,0,0],[40.303,40.303,0,0],[43.902,43.902,0,0],[40.187,40.187,0,0],[43.957,43.957,0,0],[40.098,40.098,0,0],[43.881,43.881,0,0],[37.954,37.954,0,0],[46.252,46.252,0,0],[38.006,38.006,0,0],[46.283,46.283,0,0],[37.963,37.963,0,0],[46.041,46.041,0,0],[38.008,38.008,0,0],[44.779,44.779,0,0],[39.152,39.152,0,0],[43.984,43.984,0,0],[40.013,40.013,0,0],[43.99,43.99,0,0],[40.317,40.317,0,0],[43.906,43.906,0,0],[39.653,39.653,0,0],[44.41,44.41,0,0],[37.966,37.966,0,0],[67.998,67.998,0,0],[89.531,89.531,0,0],[117.285,117.285,0,0],[125.295,123.155,1,0],[135.222,132.222,1,0],[131.286,131.286,1,0],[147.245,138.604,3,0],[140.245,134.891,4,0],[160.352,137.825,4,1],[151.321,140.852,2,1],[158.387,139.761,5,1],[153.293,139.613,4,1],[150.929,136.238,4,1],[134.915,129.917,2,0],[132.906,133.512,1,0],[126.594,125.343,1,0],[116.407,115.38,0,0],[110.949,112.196,0,0],[116.552,130.772,1,0],[105.8,127.874,1,0],[110.165,130.859,1,0],[107.054,120.763,1,0],[110.361,123.307,0,0],[104.605,105.085,0,0],[100.059,99.912,0,0],[79.151,79.958,0,0],[87.284,85.377,0,0],[92.762,94.669,0,0],[109.937,109.937,0,0],[107.071,105.384,0,0],[109.944,111.631,0,0],[104.932,103.832,0,0],[111.376,112.109,0,0],[103.439,103.806,0,0],[111.604,109.697,0,0],[103.717,105.624,0,0],[109.264,109.044,0,0],[105.434,104.407,0,0],[108.63,109.877,0,0],[104.027,102.487,0,0],[110.081,111.621,0,0],[102.149,102.149,0,0],[111.034,109.127,0,0],[102.229,104.136,0,0],[108.575,107.915,0,0],[104.122,103.975,0,0],[107.51,108.316,0,0],[103.516,101.61,0,0],[108.342,110.249,0,0],[101.186,101.186,0,0],[110.074,108.387,0,0],[100.857,102.544,0,0],[107.778,106.678,0,0],[102.668,103.401,0,0],[106.566,106.932,0,0],[102.798,100.892,0,0],[106.954,108.86,0,0],[100.215,99.995,0,0],[108.744,107.718,0,0],[99.841,101.087,0,0],[106.991,105.451,0,0],[101.089,102.629,0,0],[105.415,105.415,0,0],[102.138,100.231,0,0],[85.386,86.706,0,0],[51.677,51.677,0,0],[46.08,46.08,0,0],[38.013,38.013,0,0],[46.27,46.27,0,0],[38.003,38.003,0,0],[46.055,45.273,0,0],[38.009,38.791,0,0]]},{"name":["Grenzwert 140 kW","Limit 140 kW"],"limit":140,"hint":["Grenzwert 140 kW für den 15-Minuten-Mittelwert. Höchster Mittelwert ohne Regelung 160,35 kW um 08:00, mit Automatik 132,29 kW um 07:15. 45 Lastabwürfe am Tag.","Limit 140 kW for the 15-minute average. Highest average with control off 160.35 kW at 08:00, with automatic control 132.29 kW at 07:15. 45 shed events in the day."],"events":[[27,["Erster Abwurf","First shed"]],[29,["Spitze Automatik","Peak, automatic"]],[32,["Spitze ohne Regelung","Peak, control off"]],[40,["10:00 §14a-Dimmen","10:00 §14a dimming"]]],"frames":[[43.934,43.934,0,0],[40.303,40.303,0,0],[43.902,43.902,0,0],[40.187,40.187,0,0],[43.957,43.957,0,0],[40.098,40.098,0,0],[43.881,43.881,0,0],[37.954,37.954,0,0],[46.252,46.252,0,0],[38.006,38.006,0,0],[46.283,46.283,0,0],[37.963,37.963,0,0],[46.041,46.041,0,0],[38.008,38.008,0,0],[44.779,44.779,0,0],[39.152,39.152,0,0],[43.984,43.984,0,0],[40.013,40.013,0,0],[43.99,43.99,0,0],[40.317,40.317,0,0],[43.906,43.906,0,0],[39.653,39.653,0,0],[44.41,44.41,0,0],[37.966,37.966,0,0],[67.998,67.998,0,0],[89.531,89.531,0,0],[117.285,117.285,0,0],[125.295,121.963,2,0],[135.222,126.532,2,0],[131.286,132.293,1,0],[147.245,126.499,3,1],[140.245,129.972,1,1],[160.352,127.27,3,1],[151.321,128.783,1,1],[158.387,132.183,2,1],[153.293,130.873,1,1],[150.929,124.977,2,1],[134.915,124.916,2,0],[132.906,128.036,4,0],[126.594,123.564,2,0],[116.407,115.928,1,0],[110.949,110.949,0,0],[116.552,128.423,3,0],[105.8,124.556,3,0],[110.165,124.763,3,0],[107.054,122.617,2,0],[110.361,128.528,3,0],[104.605,123.704,2,0],[100.059,119.674,2,0],[79.151,101.231,0,0],[87.284,93.27,0,0],[92.762,92.689,0,0],[109.937,109.937,0,0],[107.071,107.071,0,0],[109.944,109.944,0,0],[104.932,105.006,0,0],[111.376,111.302,0,0],[103.439,103.439,0,0],[111.604,111.677,0,0],[103.717,103.644,0,0],[109.264,109.337,0,0],[105.434,105.36,0,0],[108.63,108.63,0,0],[104.027,104.1,0,0],[110.081,110.008,0,0],[102.149,102.149,0,0],[111.034,111.107,0,0],[102.229,102.156,0,0],[108.575,108.649,0,0],[104.122,104.049,0,0],[107.51,107.51,0,0],[103.516,103.59,0,0],[108.342,108.269,0,0],[101.186,101.186,0,0],[110.074,110.074,0,0],[100.857,100.857,0,0],[107.778,107.851,0,0],[102.668,102.594,0,0],[106.566,106.566,0,0],[102.798,102.872,0,0],[106.954,106.88,0,0],[100.215,100.289,0,0],[108.744,108.671,0,0],[99.841,99.841,0,0],[106.991,107.065,0,0],[101.089,101.015,0,0],[105.415,105.415,0,0],[102.138,102.211,0,0],[85.386,85.337,0,0],[51.677,51.677,0,0],[46.08,46.08,0,0],[38.013,38.013,0,0],[46.27,46.27,0,0],[38.003,38.003,0,0],[46.055,46.055,0,0],[38.009,38.009,0,0]]},{"name":["Grenzwert 160 kW","Limit 160 kW"],"limit":160,"hint":["Grenzwert 160 kW für den 15-Minuten-Mittelwert. Höchster Mittelwert ohne Regelung 160,35 kW um 08:00, mit Automatik 148,88 kW um 08:00. 30 Lastabwürfe am Tag.","Limit 160 kW for the 15-minute average. Highest average with control off 160.35 kW at 08:00, with automatic control 148.88 kW at 08:00. 30 shed events in the day."],"events":[[29,["Erster Abwurf","First shed"]],[32,["Spitze Automatik","Peak, automatic"]],[32,["Spitze ohne Regelung","Peak, control off"]],[40,["10:00 §14a-Dimmen","10:00 §14a dimming"]]],"frames":[[43.934,43.934,0,0],[40.303,40.303,0,0],[43.902,43.902,0,0],[40.187,40.187,0,0],[43.957,43.957,0,0],[40.098,40.098,0,0],[43.881,43.881,0,0],[37.954,37.954,0,0],[46.252,46.252,0,0],[38.006,38.006,0,0],[46.283,46.283,0,0],[37.963,37.963,0,0],[46.041,46.041,0,0],[38.008,38.008,0,0],[44.779,44.779,0,0],[39.152,39.152,0,0],[43.984,43.984,0,0],[40.013,40.013,0,0],[43.99,43.99,0,0],[40.317,40.317,0,0],[43.906,43.906,0,0],[39.653,39.653,0,0],[44.41,44.41,0,0],[37.966,37.966,0,0],[67.998,67.998,0,0],[89.531,89.531,0,0],[117.285,117.285,0,0],[125.295,125.295,0,0],[135.222,135.222,0,0],[131.286,129.266,1,0],[147.245,139.231,4,0],[140.245,138.218,2,0],[160.352,148.876,4,1],[151.321,144.992,5,0],[158.387,144.817,5,0],[153.293,145.815,3,0],[150.929,141.422,4,0],[134.915,133.174,1,0],[132.906,133.126,0,0],[126.594,126.374,0,0],[116.407,116.627,0,0],[110.949,110.949,0,0],[116.552,133.625,0,0],[105.8,127.364,1,0],[110.165,118.261,0,0],[107.054,106.834,0,0],[110.361,110.581,0,0],[104.605,104.385,0,0],[100.059,100.279,0,0],[79.151,79.151,0,0],[87.284,87.064,0,0],[92.762,92.982,0,0],[109.937,109.937,0,0],[107.071,107.071,0,0],[109.944,109.944,0,0],[104.932,104.712,0,0],[111.376,111.596,0,0],[103.439,103.439,0,0],[111.604,111.384,0,0],[103.717,103.937,0,0],[109.264,109.044,0,0],[105.434,105.654,0,0],[108.63,108.63,0,0],[104.027,103.807,0,0],[110.081,110.301,0,0],[102.149,102.149,0,0],[111.034,110.814,0,0],[102.229,102.449,0,0],[108.575,108.355,0,0],[104.122,104.342,0,0],[107.51,107.51,0,0],[103.516,103.296,0,0],[108.342,108.562,0,0],[101.186,101.186,0,0],[110.074,110.074,0,0],[100.857,100.857,0,0],[107.778,107.558,0,0],[102.668,102.888,0,0],[106.566,106.566,0,0],[102.798,102.578,0,0],[106.954,107.174,0,0],[100.215,99.995,0,0],[108.744,108.964,0,0],[99.841,99.841,0,0],[106.991,106.771,0,0],[101.089,101.309,0,0],[105.415,105.415,0,0],[102.138,101.918,0,0],[85.386,85.533,0,0],[51.677,51.677,0,0],[46.08,46.08,0,0],[38.013,38.013,0,0],[46.27,46.27,0,0],[38.003,38.003,0,0],[46.055,46.055,0,0],[38.009,38.009,0,0]]}],"clock":["00:00","00:15","00:30","00:45","01:00","01:15","01:30","01:45","02:00","02:15","02:30","02:45","03:00","03:15","03:30","03:45","04:00","04:15","04:30","04:45","05:00","05:15","05:30","05:45","06:00","06:15","06:30","06:45","07:00","07:15","07:30","07:45","08:00","08:15","08:30","08:45","09:00","09:15","09:30","09:45","10:00","10:15","10:30","10:45","11:00","11:15","11:30","11:45","12:00","12:15","12:30","12:45","13:00","13:15","13:30","13:45","14:00","14:15","14:30","14:45","15:00","15:15","15:30","15:45","16:00","16:15","16:30","16:45","17:00","17:15","17:30","17:45","18:00","18:15","18:30","18:45","19:00","19:15","19:30","19:45","20:00","20:15","20:30","20:45","21:00","21:15","21:30","21:45","22:00","22:15","22:30","22:45","23:00","23:15","23:30","23:45","24:00"],"ymax":180,"files":["data/Lastwaechter-S7-tags.csv","data/Lastwaechter-S7-trace.csv"],"views":[["Tageskurve","Daily chart"],["Leistungsfluss","Power flow"]],"title":["Lastspitzen im Tagesverlauf","Peak demand over one day"],"lead":["Wiedergabe von drei simulierten Tagen aus dem Python-Modell (sim/plant.py, sim/peak.py), je ohne Regelung und mit Automatik. Keine Verbindung zu einer echten Siemens-SPS oder zu Modbus-Geräten.","Replay of three simulated days from the Python model (sim/plant.py, sim/peak.py), each with control off and with automatic control. No connection to a real Siemens PLC or to Modbus devices."],"ioNote":["Adressen aus docs/02-io-list.md, gegen die SCL-Quellen in plc/ geprüft. Der Verlauf enthält nur 15-Minuten-Mittelwerte.","Addresses from docs/02-io-list.md, checked against the SCL sources in plc/. The trace holds 15-minute averages only."],"note":["Erstellt mit web/build.py. Die Momentanleistung kann über dem Grenzwert liegen, geregelt wird der 15-Minuten-Mittelwert. Die SCL-Quellen sind noch nicht in TIA Portal übersetzt.","Built by web/build.py. The instantaneous power can be above the limit; the control works on the 15-minute average. The SCL sources have not been compiled in TIA Portal yet."]};
+// Display only. Orthographic projection of cuboids in world coordinates, y up.
+// Greys for equipment, colour only for abnormal states (see HMI-Style.md).
+const C={ink:'#1A1A1A',dark:'#505050',mid:'#8C8C8C',light:'#B4B4B4',pale:'#C8C8C8',alarm:'#B00020',warn:'#F2C200',green:'#2E9E4F'};
+function rig(canvas,w,h,angle=.32,elevation=.52){
+ const c=canvas.getContext('2d'),d=window.devicePixelRatio||1;
+ const W=Math.round(canvas.clientWidth*d),H=Math.round(canvas.clientHeight*d);
+ if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H}
+ const k=Math.min(W/w,H/h);
+ c.setTransform(k,0,0,k,W/2,H/2);
+ c.fillStyle='#E8E8E8';c.fillRect(-W/k,-H/k,2*W/k,2*H/k);
+ const P=(x,y,z)=>[x*Math.cos(angle)-z*Math.sin(angle),(z*Math.cos(angle)+x*Math.sin(angle))*Math.sin(elevation)-y*Math.cos(elevation)];
+ function poly(points,color){
+  c.beginPath();for(let p of points)c.lineTo(...P(...p));c.closePath();c.fillStyle=color;c.fill()
+ }
+ function box(x,y,z,a,b,r,color,alpha=1){
+  const l=x-a/2,u=x+a/2,f=z+r/2,t=z-r/2,m=y+b;
+  c.globalAlpha=alpha;
+  const side=[[u,y,t],[u,m,t],[u,m,f],[u,y,f]],front=[[l,y,f],[l,m,f],[u,m,f],[u,y,f]];
+  poly(side,color);poly(side,'#0000003a');poly(front,color);poly(front,'#0000001a');
+  poly([[l,m,t],[u,m,t],[u,m,f],[l,m,f]],color);
+  c.globalAlpha=1
+ }
+ function label(x,y,z,s,color=C.ink,size=14){
+  c.font='bold '+size+'px "Segoe UI",Arial,sans-serif';c.textAlign='center';c.fillStyle=color;c.fillText(s,...P(x,y,z))
+ }
+ for(let i=-750;i<=750;i+=50){
+  box(i,-88,0,.7,0,1600,'#D2D2D2');box(0,-88,i,1600,0,.7,'#D2D2D2')
+ }
+ return {box,label,c,P}
+}
+
+// Lastwaechter frame: [kW with control off, kW automatic, shed events, over limit: 1 off, 2 automatic, 3 both].
+// One frame is one 15-minute interval.
+function view(f,i){
+ const [off,auto,sheds,over]=f,L=run().limit;
+ return {alarm:over&2?['alarm',t(['Automatik über dem Grenzwert','Automatic control over the limit'])]:
+  over?['info',t(['Ohne Regelung läge dieses Intervall über dem Grenzwert','With control off this interval would be over the limit'])]:null,metrics:[
+  [t(['Intervall','Interval']),PAGE.clock[i]+'-'+PAGE.clock[i+1]],
+  [t(['Ohne Regelung','Control off']),num(off,1)+' kW'],
+  [t(['Automatik','Automatic']),num(auto,1)+' kW'],
+  [t(['Grenzwert','Limit']),L+' kW'],
+  [t(['Abwürfe im Intervall','Shed events in interval']),sheds]]}
+}
+function clock(i){return PAGE.clock[i]}
+function paint(){const f=run().frames[Math.floor(pos)];closeView?flow(f):graph(run().frames,Math.floor(pos))}
+function graph(data,i){
+ const c=cv.getContext('2d'),d=window.devicePixelRatio||1,L=run().limit,top=PAGE.ymax;
+ cv.width=cv.clientWidth*d;cv.height=cv.clientHeight*d;
+ const w=cv.width/d,h=cv.height/d,X=j=>44+j*(w-66)/96,Y=v=>h-32-v*(h-56)/top;
+ c.scale(d,d);c.fillStyle='#E8E8E8';c.fillRect(0,0,w,h);
+ c.font='12px "Segoe UI",Arial,sans-serif';c.fillStyle=C.ink;
+ for(let n=0;n<=top;n+=50){c.fillText(n,10,Y(n)+4);c.fillStyle='#C8C8C8';c.fillRect(40,Y(n),w-58,1);c.fillStyle=C.ink}
+ c.fillText('kW',10,14);
+ for(let j=0;j<=96;j+=16)c.fillText(PAGE.clock[j],X(j)-14,h-10);
+ c.setLineDash([6,4]);c.strokeStyle=C.ink;c.lineWidth=1.5;
+ c.beginPath();c.moveTo(40,Y(L));c.lineTo(w-18,Y(L));c.stroke();
+ c.fillText(t(['Grenzwert ','Limit '])+L+' kW',w-130,Y(L)-6);
+ for(const [a,col,width,dash] of [[0,C.mid,2,[4,3]],[1,C.ink,2.5,[]]]){
+  c.setLineDash(dash);c.beginPath();c.strokeStyle=col;c.lineWidth=width;
+  data.forEach((v,j)=>{c.lineTo(X(j),Y(v[a]));c.lineTo(X(j+1),Y(v[a]))});c.stroke()
+ }
+ c.setLineDash([]);
+ const legend=[[C.mid,t(['- - ohne Regelung','- - control off'])],[C.ink,t(['\u2501 Automatik','\u2501 automatic'])]];
+ legend.forEach(([col,s],k)=>{c.fillStyle=col;c.fillText(s,60+k*140,14)});
+ c.fillStyle=C.dark;c.fillRect(X(pos),20,2,h-52);
+ c.fillStyle=data[i][3]&2?C.alarm:C.ink;c.beginPath();c.arc(X(pos),Y(data[i][1]),5,0,Math.PI*2);c.fill()
+}
+function flow(f){
+ const {box:b,label:Lb}=rig(cv,870,365,.19,.52),[off,auto,sheds,over]=f,L=run().limit;
+ b(-300,-85,0,92,25,90,C.dark);
+ for(let x of [-328,-272])b(x,-60,0,9,175,10,C.mid);
+ for(let y of [55,88,114])b(-300,y,0,134,6,12,C.dark);
+ Lb(-300,140,0,t(['Netz','Grid']),C.ink,21);
+ b(-65,-57,0,430,8,24,C.light);
+ for(let i=0;i<9;i++)b(-240+((i*46+pos*18)%384),-48,0,11,6,13,C.dark);
+ b(250,-86,0,235,104,121,C.light);
+ for(let x of [180,230,280]){b(x,17,-32,23,56,25,C.dark);b(x,-52,65,33,38,5,C.mid)}
+ Lb(240,110,0,t(['Werk','Factory']),C.ink,21);
+ for(let [x,v,col,s,bit] of [[-98,off,C.mid,t(['Ohne','Off']),1],[15,auto,C.dark,'Auto',2]]){
+  const bad=bit===2&&over&2;
+  b(x,-32,0,57,v,44,bad?C.alarm:col);
+  Lb(x,v-13,0,(over&bit?'\u25B2 ':'')+num(v,1),bad?C.alarm:C.ink,19);Lb(x,-52,48,s,C.ink,18)
+ }
+ b(-41,-32+L,0,200,2,60,C.ink,.45);Lb(-200,-38+L,0,t(['Grenzwert','Limit'])+' '+L+' kW',C.ink,14);
+ Lb(-38,-106,40,'kW, '+PAGE.clock[Math.floor(pos)],C.ink,19);
+ Lb(236,-99,91,t(['Abwürfe ','Shed events '])+sheds,C.ink,17)
+}
+
+const $=id=>document.getElementById(id),cv=$('scene');
+let en=false,mode=0,pos=0,last=0,closeView=false,playing=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+const t=pair=>pair[en?1:0];
+const num=(x,d)=>{const s=x.toFixed(d);return en?s:s.replace('.',',')};
+const run=()=>PAGE.scenarios[mode];
+const SIGN={alarm:'\u25B2 ',warn:'\u25B2 ',info:'\u25A0 '};
+function draw(){
+ const frames=run().frames,i=Math.floor(pos),f=frames[i],v=view(f,i);
+ paint();
+ const a=v.alarm;
+ $('alarm').className=a?a[0]:'';
+ $('alarm').textContent=a?SIGN[a[0]]+a[1]:'\u25CB '+t(['Kein abnormaler Zustand','No abnormal state']);
+ $('stats').innerHTML=v.metrics.map(([k,x])=>'<article><small>'+k+'</small><b>'+x+'</b></article>').join('');
+ $('clock').textContent=$('time').textContent=clock(i);
+ $('seek').value=i;
+ $('play').textContent=playing?'\u2016 Pause':pos>=frames.length-1?t(['\u21BA Wiederholen','\u21BA Replay']):t(['\u25B6 Abspielen','\u25B6 Play']);
+ const io=PAGE.ioIndex===null?null:f[PAGE.ioIndex];
+ $('watch').innerHTML=PAGE.tags.map(([name,type,addr],j)=>'<div><span>'+addr+' '+name+'</span><span>'+
+  (io===null?type:type==='Bool'?(io[j]?'\u25A0 1':'\u25A1 0'):io[j])+'</span></div>').join('')
+}
+function init(){
+ document.documentElement.lang=en?'en':'de';$('lang').textContent=en?'DE':'EN';
+ $('name').textContent=PAGE.name;$('badge').textContent=t(['WIEDERGABE','REPLAY']);
+ $('title').textContent=t(PAGE.title);$('lead').textContent=t(PAGE.lead);
+ $('case').innerHTML=PAGE.scenarios.map(s=>'<option>'+t(s.name)+'</option>').join('');
+ $('case').selectedIndex=mode;$('seek').max=run().frames.length-1;
+ $('hint').textContent=t(run().hint);
+ $('reset').textContent=t(['Neu starten','Restart']);
+ $('zoom').textContent=t(PAGE.views[closeView?0:1]);
+ $('events').replaceChildren(...run().events.map(([i,s])=>{
+  const b=document.createElement('button');b.textContent=t(s);
+  b.onclick=()=>{playing=false;pos=i;draw()};return b
+ }));
+ $('ioTitle').textContent=t(['E/A-Liste und Modelldaten','I/O list and model data']);
+ $('ioNote').textContent=t(PAGE.ioNote);
+ $('tagsCsv').href=PAGE.files[0];$('tagsCsv').textContent='CSV: '+PAGE.tags.length+' Tags';
+ $('traceCsv').href=PAGE.files[1];$('traceCsv').textContent=t(['CSV: Modellverlauf','CSV: model trace']);
+ $('ioSum').textContent=t(PAGE.ioIndex===null?['Adressliste (der Verlauf hat keine E/A-Werte)','Address list (the trace has no I/O values)']:['Prozessabbild im Modell','I/O image in the model']);
+ $('note').textContent=t(PAGE.note);
+ draw()
+}
+function restart(){pos=0;last=0;playing=true;init()}
+$('lang').onclick=()=>{en=!en;init()};
+$('case').onchange=e=>{mode=e.target.selectedIndex;restart()};
+$('play').onclick=()=>{if(pos>=+$('seek').max)return restart();playing=!playing;last=0;draw()};
+$('seek').oninput=e=>{playing=false;pos=+e.target.value;draw()};
+$('zoom').onclick=()=>{closeView=!closeView;init()};
+$('reset').onclick=restart;window.onresize=draw;
+function tick(now){
+ if(playing){
+  const before=Math.floor(pos);
+  if(last)pos=Math.min(+$('seek').max,pos+Math.min(100,now-last)*+$('speed').value/PAGE.frameMs);
+  if(pos>=+$('seek').max)playing=false;
+  if(before!==Math.floor(pos)||!playing)draw();else paint()
+ }
+ last=now;requestAnimationFrame(tick)
+}
+init();requestAnimationFrame(tick)
+</script></html>

@@ -1,0 +1,11 @@
+﻿Name;Data type;Logical address;Comment
+DI_14aDim;Bool;%I0.0;Grid operator requests dimming (§14a)
+DI_CompPressOk;Bool;%I0.1;Air pressure above minimum
+DI_BtnAck;Bool;%I0.2;Acknowledge button pressed
+DQ_CompBlock;Bool;%Q0.0;Holds the compressor off
+DQ_HpSG1;Bool;%Q0.1;SG Ready contact 1 closed
+DQ_HpSG2;Bool;%Q0.2;SG Ready contact 2 closed
+DQ_LampDim;Bool;%Q0.3;"Lamp ""§14a dimming active"""
+DQ_LampShed;Bool;%Q0.4;"Lamp ""load shed"""
+DQ_LampFault;Bool;%Q0.5;"Lamp ""fault"""
+DQ_AlarmRelay;Bool;%Q0.6;Collective fault relay energised = no fault
