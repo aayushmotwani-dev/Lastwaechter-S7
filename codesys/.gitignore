@@ -1,0 +1,7 @@
+# Output of this PC: build and test logs, IDE files written when a project is open
+*.log
+*.~u
+*.opt
+*.bootinfo
+*.bootinfo_guids
+*.compileinfo

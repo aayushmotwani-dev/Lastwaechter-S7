@@ -1,0 +1,143 @@
+# Lastwaechter | CODESYS simulation
+
+A port of the Siemens SCL in `plc/` to CODESYS Structured Text. It runs in the
+integrated simulation of CODESYS V3.5 SP22 Patch 3 only. There is no Modbus TCP
+connection and no real equipment. The meter values come from a simple simulated
+plant in PLC_PRG.
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `src/*.st` | The Structured Text source, one file per POU or type |
+| `Lastwaechter.project` | Built from `src`, open this one in the IDE |
+| `Lastwaechter-HMI.project` | The same program plus the native operator panel |
+| `OperatorPanel.export` | The panel, imported into the HMI project |
+| `Build.cmd`, `build.py` | Build both projects from an empty standard project |
+| `Test-PLC.cmd`, `test_simulation.py` | Run the scenario checks in the simulation |
+| `session.py` | Live link to the Unity player, started by `../Start-Live.cmd` |
+
+`src` is the source and the projects are generated from it. `build.py` creates
+an empty project with a CODESYS Control Win V3 x64 device, an application with
+the Standard library, a MainTask (cyclic, 10 ms) that calls PLC_PRG, and the
+POUs and types from `src`. Edit `src`, close the projects in the IDE, then run
+`Build.cmd`. The build stops on any compile error or warning.
+
+## First run by hand
+
+1. Open `Lastwaechter.project`, check Online > Simulation, log in and start.
+2. Watch `secOfDay`, `Meters.GridP_kW`, `IntervalFB.Pred_kW`, `ShedFB.Need_kW`
+   and `LW_Data.Loads`. A pulse every `Period` (100 ms) is one simulated
+   second.
+3. Change `Base_kW` from 87 to 165. `DQ_LampShed` comes on and the loads are
+   shed one at a time. Set it back to 87.
+4. `DI_14aDim` TRUE limits both wallboxes to 6 A.
+5. `PauseClock` stops the simulated clock, `StepOnce` advances it by one
+   second. `ManualMeter` stops the simulated meter values, so you can write
+   `Meters` yourself.
+
+Fault switches in PLC_PRG: `Meters.MeterFault`, `Meters.SubFault`,
+`Meters.Wb1Fault`, `Meters.Wb2Fault` (device does not answer), `FreezeMeter`
+(energy counter stuck), `MeterNaN`, `Wb1Stuck`, `Wb2Stuck` (wallbox keeps its
+old current limit), `ClockFail`, `SimYear`.
+
+## Tests
+
+`Test-PLC.cmd` copies the project to a temporary folder, builds it, logs in to
+the simulation and runs 55 checks. With the clock paused, each step is one
+simulated second, so the checks follow the tests in `sim/test_peak.py`, named
+in the log, second by second and with the same expected values:
+
+- prediction of the interval average from the present power (100.0 kW)
+- clock set back 6 s over a quarter-hour boundary: held, no record closed twice
+- staggered release after the §14a signal: wallbox 1 at once, wallbox 2 10 s
+  later
+- F05, F06: wallbox does not take over the setpoint for 5 s
+- min off time 60 s and min on time 120 s, to the second (Manual mode)
+- F10 for a failed clock read and for a year before 2025
+- NaN from the meter: F02 and the prediction holds the last good value
+- a full UTC quarter hour over the limit: record with index, valid, 163.0 kW
+  average, F07 latched until acknowledged
+- max off time 600 s of the compressor while the need is still above zero, F08
+- with the clock running: dimming, F01, F03, shedding at 165 kW base load,
+  pressure override with F09
+
+The result is in `last-test.log`.
+
+## Verification
+
+Last run on 22 December 2026, integrated simulation only:
+
+- `Build.cmd`: both projects 0 errors, 0 warnings.
+- `Test-PLC.cmd`: 55 of 55 checks passed.
+- Break check: with the hold window in `LW_Interval` changed from 10 s to 5 s,
+  the run failed at `IntervalFB.Elapsed_s` (899 instead of 5: the clock went
+  back into the previous quarter hour). The line was restored and the run
+  passed again.
+
+Siemens compilation, PLCSIM, Modbus devices and real hardware are not covered
+by this.
+
+## Differences from the Siemens version
+
+- `LW_Interval` and `LW_Shed` are the same logic line by line. `MIN` and `MAX`
+  take positional inputs.
+- OB1 and the plant simulation are one program, PLC_PRG. The global DBs are
+  structs in PLC_PRG with the same start values. `LW_Data.Log` is called
+  `LW_Data.Records`, because `LOG` is a standard function in CODESYS.
+- `LW_Modbus` (`MB_CLIENT`, `TCON_IP_v4`) is not ported. `Meters` holds the
+  values the block would deliver. Its fault bits are set directly, without the
+  5 s age timers. The 5 s setpoint takeover check of the wallboxes is kept: the
+  simulated wallboxes report the current in use, and `Wb1Stuck`, `Wb2Stuck`
+  freeze it.
+- `RD_SYS_T` is not available here. `secOfDay` is a simulated UTC time of day,
+  `ClockFail` stands for a failed clock read and `SimYear` for the year check
+  of F10. `RD_LOC_T` is not used: `EndTime` of a record is the simulated time
+  of day, a `TIME`, not a `DTL`.
+- The simulated plant is simpler than `sim/plant.py`: a constant base load
+  (`Base_kW`), the heat pump at 9 kW and the compressor at 22 kW unless
+  blocked, and each wallbox at 0.6875 kW per ampere of its current limit.
+
+## Live link
+
+`../Start-Live.cmd` runs `session.py` in the CODESYS script runtime. It copies
+the project to a temporary folder, adds one string `UnityState` that is filled
+in a single PLC scan, builds, logs in to the simulation and starts
+`LocalDemo/Lastwaechter.exe -livePort <port> -screen-fullscreen 0 -logFile
+<file>`, plus `-testLoop` for `Start-Live.cmd test`.
+
+Protocol, lock-step over TCP on 127.0.0.1:
+
+- `session.py` listens on the port it passes with `-livePort`. The player
+  connects once and keeps the connection.
+- The player sends one line: integers separated by one space, ending in `\n`:
+  `gridW compW hpW wb1W wb2W energyWh dim14a pressureOk meterFault limitKW`.
+  Powers are in W, the three flags are 0 or 1.
+- `session.py` takes the load powers from the line. It replaces the player's
+  base load with the base load of `sim/plant.py` (`BASE_PROFILE`) at the PLC's
+  time of day; anything the player adds above its own 87 kW base, such as its
+  "Base 165 kW" button, stays as an extra load. It integrates its own energy
+  counter from the first `energyWh`. Then it writes the values, advances the
+  PLC clock by one second (`StepOnce`) and answers with one line: `secOfDay
+  GridP_kW Pred_kW CompBlock HpSG1 Wb1Set_A Wb2Set_A LampDim LampShed
+  LampFault GridE_Wh F09 PlcMs`. Booleans are 0 or 1, powers are decimals with
+  a point.
+- The player sends the next line only after it has the answer. The session ends
+  when the player closes the connection or exits. If no line arrives for 35 s,
+  the session stops with an error.
+
+Timing: one exchange is one simulated second and takes about 200 ms on this PC.
+The live day starts at 07:00, when the base load of the profile is 120 kW.
+`secOfDay` is the simulated time; `PlcMs` is the PLC uptime in ms at the moment
+of the answer.
+
+If `LIVE_PLAYER` is set, that program is started instead of the Unity player,
+to test the link without Unity. The log is `live.log`, or
+`closed-loop-test.log` in test mode.
+
+## Native operator panel
+
+Open `Lastwaechter-HMI.project`, log in to the simulation, start and open
+Application > OperatorPanel. It has eight readouts and eight checkboxes. The
+pressure checkbox is the pressure switch: unchecked means low pressure. The
+panel compiles; its layout has not been checked by eye.
