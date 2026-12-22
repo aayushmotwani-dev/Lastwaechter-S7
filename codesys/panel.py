@@ -35,8 +35,12 @@ def mark(x, y, size, fill, kind, hide):
     return box(x, y, size, size, fill=fill, frame=fill, hide=hide, kind=kind)
 
 def toggle(x, y, w, h, text, var, state):
-    """Two-state switch: each click flips var. The text shows the state word from state."""
-    return dict(kind='Button', x=x, y=y, w=w, h=h, text=text, var=state, toggle=var, size=14, bold=False)
+    """Two-state switch: each click flips var. The text shows the state word from state.
+    Drawn as a framed rectangle: a toggled Button takes the pressed look of the visu
+    style (turquoise text on grey), which cannot be set per element."""
+    d = box(x, y, w, h, text, state, fill=BUTTON, frame=TEXT, align='HCENTER')
+    d['toggle'] = var
+    return d
 
 def push(x, y, w, h, text, var):
     """Momentary push button: var is TRUE while the button is pressed."""
@@ -101,6 +105,8 @@ LAYOUT = [
     box(210, 182, 120, 44, '%.1f kW ', P + 'IntervalFB.Pred_kW', size=20, bold=True, align='RIGHT'),
     box(340, 182, 150, 44, ' %s', T + 'limitText'),
     box(340, 182, 150, 44, '        ABOVE LIMIT', fill=YELLOW, frame=TEXT, bold=True, hide=T + 'hideAbove'),
+    # While the grid meter is faulted the forecast and grid power are not valid: cover them.
+    box(210, 182, 280, 44, ' --   meter fault, no forecast', bold=True, hide=T + 'hideFallback'),
     mark(348, 196, 16, TEXT, 'Ellipse', T + 'hideAbove'),
     label(10, 232, 200, 30, 'Target'),
     box(210, 232, 120, 30, '%.1f kW ', P + 'ShedFB.Target_kW', align='RIGHT'),
@@ -111,6 +117,7 @@ LAYOUT = [
     label(340, 266, 150, 30, ' click to change', size=12),
     label(10, 300, 200, 30, 'Grid power now'),
     box(210, 300, 120, 30, '%.1f kW ', P + 'Meters.GridP_kW', align='RIGHT'),
+    box(210, 300, 280, 30, ' --   meter fault', hide=T + 'hideFallback'),
     label(10, 334, 200, 30, 'Power to take off'),
     box(210, 334, 120, 30, '%.1f kW ', P + 'ShedFB.Need_kW', align='RIGHT'),
     label(340, 334, 150, 30, ' negative: room', size=12),
@@ -208,6 +215,11 @@ def make(app, layout=LAYOUT, name='OperatorPanel'):
                 put('Tap/pVariable', it['tap'])
             if it.get('toggle'):
                 put('Toggle/pVariable', it['toggle'])
+                # A switched-on rectangle is drawn in its alarm colours (pink, red frame).
+                # Keep the same neutral look: the text names the state.
+                if it['kind'] != 'Button':
+                    put('m_StaticColors.AlarmColors.dwFillColor', _color(it['fill']))
+                    put('m_StaticColors.AlarmColors.dwFrameColor', _color(it['frame']))
             if it.get('edit'):
                 dialog, lo, hi, title = it['edit']
                 f = v.input_action_factory
