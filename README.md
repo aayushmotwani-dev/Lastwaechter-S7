@@ -270,7 +270,7 @@ because OB1 uses them.
 
 The PLC talks Modbus TCP to the simulator on the PC. Traffic between a
 simulated CPU and the PC needs PLCSIM Advanced, which is part of the trial
-licence; standard PLCSIM is not expected to pass it (to confirm when
+license; standard PLCSIM is not expected to pass it (to confirm when
 installing). Until then only the Python side runs.
 
 ## Siemens instructions used, and what has been checked
@@ -345,4 +345,4 @@ Not checked yet (to confirm in the TIA Portal help or by compiling):
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The Poly Haven files in `unity/Assets/ThirdParty` are CC0 and keep their own licence.
+MIT, see [LICENSE](LICENSE). The Poly Haven files in `unity/Assets/ThirdParty` are CC0 and keep their own license.

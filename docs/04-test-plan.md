@@ -1,7 +1,7 @@
 # Lastwaechter S7: Test plan for PLCSIM
 
 Version 0.1, December 2026. Not run yet: it needs TIA Portal and PLCSIM
-Advanced, which come with the trial licence.
+Advanced, which come with the trial license.
 
 ## 1. Setup for all tests
 
