@@ -9,6 +9,55 @@ signal. Meters and wallboxes are read and set over Modbus TCP with MB_CLIENT.
 A Python simulator stands in for the meters, the wallboxes and the factory, so
 everything can be tested without hardware.
 
+![Unity twin driven by the CODESYS simulation](docs/twin-live.gif)
+
+The 3D twin of the plant corner in Unity, driven live by the PLC program
+running in the CODESYS simulation: normal load, §14a dimming of the
+wallboxes, an extra 78 kW load that makes the PLC shed loads, an air leak
+that forces the compressor on, and a grid meter fault. Which load runs, the
+wallbox currents, the forecast and the alarms all come from the PLC. Full
+recording at 1.5x speed: [docs/twin-live.mp4](docs/twin-live.mp4) (93 s).
+
+## Try it
+
+Nothing to install:
+
+- Browser replay: [aayushmotwani-dev.github.io/Lastwaechter-S7/web](https://aayushmotwani-dev.github.io/Lastwaechter-S7/web/).
+  Three simulated days at limits of 150, 140 and 160 kW, each with the load
+  manager off and on, in German and English.
+- Windows twin: download `Lastwaechter-Twin-Windows.zip` from
+  [Releases](https://github.com/aayushmotwani-dev/Lastwaechter-S7/releases/latest),
+  extract it and run `Lastwaechter.exe`. It replays the same three days in 3D.
+  No Unity, CODESYS or Python needed. Windows may warn that the app is
+  unsigned; choose "More info", then "Run anyway".
+
+With CODESYS V3.5 SP22 Patch 3 (free from the CODESYS Store):
+
+- Live twin: extract the zip into a folder `LocalDemo` next to
+  `Start-Live.cmd` and run `Start-Live.cmd`. CODESYS builds the program, starts
+  its simulation and opens the twin. The auto demo changes the plant every
+  30 s; choose "By hand" to switch the extra load, §14a signal, air leak or
+  meter fault yourself.
+- Operator panel: open `codesys/Lastwaechter-HMI.project`, log in to the
+  simulation, start, and open OperatorPanel.
+
+With Python 3.12 (standard library only): `python sim/plant.py` simulates one
+day with and without the load manager, `python -m unittest discover sim` runs
+the tests.
+
+## Pictures
+
+| | |
+|---|---|
+| ![Twin, extra load](docs/twin-extra-load.jpg) | ![Twin, compressor forced on](docs/twin-compressor.jpg) |
+| Extra load: the forecast is 177.9 kW against a 150 kW limit. The PLC has shed the loads it may shed and reports F08, no reserve left. | Air leak: the pressure fell below 6 bar, so the PLC runs the compressor although the quarter hour is tight (F09). |
+| ![Twin, §14a dimming](docs/twin-14a.jpg) | ![Twin, meter fault](docs/twin-meter-fault.jpg) |
+| §14a signal from the grid operator: both wallboxes are held at 6 A, about 4.1 kW each, below the 4.2 kW the rule allows. | Grid meter fault: the PLC has no valid power value, shows "--" and sheds one load after the other. |
+| ![CODESYS panel, §14a dimming](docs/codesys-14a.png) | ![CODESYS panel, meter fault](docs/codesys-meter-fault.png) |
+| The PLC program in CODESYS with its operator panel, §14a active. | The same panel during the meter fault: F01 in red, all four loads shed. |
+
+## Result of one simulated day
+
 ![Replay of the simulated morning: power curve and the Auto panel](docs/demo.gif)
 
 The simulated morning from 07:15 to 10:30: the load manager sheds the
@@ -29,6 +78,31 @@ both runs limit the wallboxes and the heat pump to 4.2 kW each.
 
 The same day per quarter hour: Off is over the limit in 5 intervals, Auto in none.
 
+## How the parts fit together
+
+```
+plc/*.scl + *.db + *.udt   Siemens S7 program (SCL, MB_CLIENT), waits for TIA Portal
+  |
+  |-- codesys/src/*.st     port to CODESYS ST, runs in the CODESYS simulation
+  |      |                 with a simple simulated plant, 75 checks, operator panel
+  |      '-- TCP 127.0.0.1 Start-Live.cmd: the twin is the plant, it sends the
+  |                        load inputs, the PLC answers with relays, setpoints
+  |                        and alarms
+  |
+  '-- sim/peak.py          the decision logic in Python, reference for the SCL
+         |-- sim/plant.py  factory model, one day in seconds
+         |-- sim/modbus_sim.py  Modbus TCP server for PLCSIM (meters, wallboxes)
+         |-- web/          browser replay of three days
+         '-- unity/        the same 3D twin as a replay (Start-Unity.cmd)
+```
+
+In live mode `Start-Live.cmd` starts CODESYS without its window and runs
+`codesys/session.py`. That script builds the program, logs in to the
+simulation, starts it and launches the twin. Each exchange is one simulated
+second: the twin sends the plant inputs, `session.py` writes them into PLC
+variables and answers with the PLC outputs. The PLC clock runs about five
+times faster than real time. Details: [codesys/README.md](codesys/README.md).
+
 ## Status
 
 | Part | State |
@@ -38,6 +112,9 @@ The same day per quarter hour: Off is over the limit in 5 intervals, Auto in non
 | Modbus TCP simulator (sim/modbus_sim.py, sim/plant.py) | done, 12 unit tests and 2 end-to-end tests pass, tested on localhost only |
 | Property and fuzz tests (sim/test_monkey.py) | done, see Tests |
 | PLC program (plc/) | written, not compiled yet: TIA Portal is not installed. Compared line by line with sim/peak.py after each change. |
+| CODESYS port (codesys/) | runs in the CODESYS simulation, 75 checks pass, operator panel |
+| Unity twin (unity/) | replay and live with CODESYS, 16 EditMode tests pass |
+| Browser replay (web/) | three simulated days, checked against a fresh model run |
 | PLCSIM tests (docs/04-test-plan.md) | not run yet |
 | HMI (docs/05-hmi.md) | screens specified, not built |
 
@@ -131,6 +208,17 @@ Then it sends 10,000 random and broken Modbus frames per seed to the
 simulator and compares every answer with an independent model of the Modbus
 rules. Runtime about 35 s. Seeds 100-199 were also run once with
 0 violations.
+
+Other checks, run on Windows:
+
+- `codesys\Test-PLC.cmd` builds the CODESYS project and runs 75 checks in the
+  simulation: 55 for the load logic, second by second with the same expected
+  values as `sim/test_peak.py`, and 20 for the panel texts.
+- `Start-Live.cmd test` runs the twin against the CODESYS simulation and ends
+  with CLOSED LOOP PASS.
+- 16 EditMode tests in the Unity project compare the twin with rows printed
+  from the Python model and check that fans and the gauge needle turn in
+  their plane. `LocalDemo\Lastwaechter.exe -verifyTwin` ends with TWIN PASS.
 
 Found and fixed in this round:
 
