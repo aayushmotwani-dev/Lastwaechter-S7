@@ -1,0 +1,4 @@
+Poly Haven assets (https://polyhaven.com), licence CC0 1.0.
+
+- empty_warehouse_01 (HDRI, 1k), lighting and reflections of the twin
+- concrete_floor_03 (texture, 1k: colour, normal, roughness), floor and wall
