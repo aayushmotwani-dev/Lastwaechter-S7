@@ -35,14 +35,17 @@ if not lt:
 def snapshot(p):
  # One scan-consistent reply instead of single reads that span several scans.
  obj=[o for o in p.find('PLC_PRG',True) if hasattr(o,'textual_implementation')][0]
- obj.textual_declaration.replace(obj.textual_declaration.text+'\r\nVAR UnityState : STRING(255); END_VAR\r\n')
- lines=["UnityState := '';"]
+ obj.textual_declaration.replace(obj.textual_declaration.text+'\r\nVAR UnityState, UnityBuf : STRING(255); END_VAR\r\n')
+ # Built in UnityBuf and copied once at the end, so a read from the IDE
+ # never sees a half-built string while the task runs.
+ lines=["UnityBuf := '';"]
  for key in fields:
   if key=='PlcMs':expr='TO_STRING(TIME_TO_UDINT(TIME()))'
   elif key.startswith(('DI_','DQ_','LW_Data.Alarm')):expr="SEL("+key+",'0','1')"
   else:expr='TO_STRING('+key+')'
-  lines.append("UnityState := CONCAT(UnityState, "+expr+");")
-  if key!=fields[-1]:lines.append("UnityState := CONCAT(UnityState, ' ');")
+  lines.append("UnityBuf := CONCAT(UnityBuf, "+expr+");")
+  if key!=fields[-1]:lines.append("UnityBuf := CONCAT(UnityBuf, ' ');")
+ lines.append("UnityState := UnityBuf;")
  obj.textual_implementation.replace(obj.textual_implementation.text+'\r\n'+'\r\n'.join(lines))
 def loop(plc):
  prev={}
@@ -109,9 +112,14 @@ def loop(plc):
    prior=a
    # Lichttest runs free in real time; this wait only gives the write one scan.
    se.system.delay(20)
-   state=str(plc.read_value('PLC_PRG.UnityState')).strip().strip("'").replace(',','.')
-   values=state.split()
-   if len(values)!=len(fields):raise ValueError('Snapshot '+state)
+   # The online read is not tied to the scan, so a torn string can still
+   # come back now and then: read again before giving up.
+   for attempt in range(5):
+    state=str(plc.read_value('PLC_PRG.UnityState')).strip().strip("'").replace(',','.')
+    values=state.split()
+    if len(values)==len(fields):break
+    se.system.delay(10)
+   else:raise ValueError('Snapshot '+state)
    if not lt:tod=int(values[0])
    writer.WriteLine(state)
    if count%30==0 or qa:note(str(count)+' '+state)

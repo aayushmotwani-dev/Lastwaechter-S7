@@ -34,7 +34,7 @@ class TestWeb(unittest.TestCase):
                 self.assertEqual(f[3], (f[0] > limit) + 2 * (f[1] > limit))
 
     def test_page_is_offline_and_plain(self):
-        for path in [build.WEB / 'index.html', *(build.WEB / 'src').glob('*'), build.ROOT / 'WEB-HANDOVER.md']:
+        for path in [build.WEB / 'index.html', *(build.WEB / 'src').glob('*'), build.ROOT / 'WEB.md']:
             self.assertNotRegex(path.read_text(encoding='utf-8'), '[\u2013\u2014]', path.name)
         self.assertNotRegex((build.WEB / 'index.html').read_text(encoding='utf-8'), r'(src|href)="(https?:)?//')
 
