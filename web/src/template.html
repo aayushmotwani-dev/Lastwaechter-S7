@@ -82,7 +82,7 @@ function init(){
  $('hint').textContent=t(run().hint);
  $('reset').textContent=t(['Neu starten','Restart']);
  $('zoom').textContent=t(PAGE.views[closeView?0:1]);
- $('events').replaceChildren(...run().events.map(([i,s])=>{
+ $('events').replaceChildren(Object.assign(document.createElement('span'),{textContent:t(['Springen zu:','Jump to:'])}),...run().events.map(([i,s])=>{
   const b=document.createElement('button');b.textContent=t(s);
   b.onclick=()=>{playing=false;pos=i;draw()};return b
  }));
