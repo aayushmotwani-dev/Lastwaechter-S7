@@ -45,8 +45,12 @@ def test(plc):
             plc.set_prepared_value('PLC_PRG.StepOnce','TRUE')
             plc.write_prepared_values()
             se.system.delay(60)
-        se.system.delay(100)
-        s1=int(read('secOfDay'))
+        # Online reads lag up to about 200 ms behind the scan: wait for the
+        # count to arrive, but still fail on a lost or an extra step.
+        for k in range(20):
+            se.system.delay(50)
+            s1=int(read('secOfDay'))
+            if (s1-s0)%86400>=n:break
         assert (s1-s0)%86400==n,'lost a step: %d to %d, StepOnce %s'%(s0,s1,read('StepOnce'))
     def run_until(k,target):
         # fast clock: one simulated second every second scan

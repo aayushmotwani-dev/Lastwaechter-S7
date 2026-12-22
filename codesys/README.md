@@ -12,7 +12,7 @@ plant in PLC_PRG.
 | `src/*.st` | The Structured Text source, one file per POU or type |
 | `Lastwaechter.project` | Built from `src`, open this one in the IDE |
 | `Lastwaechter-HMI.project` | The same program plus the native operator panel |
-| `OperatorPanel.export` | The panel, imported into the HMI project |
+| `OperatorPanel.export` | Copy of the panel that Build.cmd draws from `panel.py` |
 | `Build.cmd`, `build.py` | Build both projects from an empty standard project |
 | `Test-PLC.cmd`, `test_simulation.py` | Run the scenario checks in the simulation |
 | `session.py` | Live link to the Unity player, started by `../Start-Live.cmd` |
@@ -44,7 +44,8 @@ old current limit), `ClockFail`, `SimYear`.
 ## Tests
 
 `Test-PLC.cmd` copies the project to a temporary folder, builds it, logs in to
-the simulation and runs 55 checks. With the clock paused, each step is one
+the simulation and runs 75 checks: 55 for the load logic and 20 for the panel
+texts. With the clock paused, each step is one
 simulated second, so the checks follow the tests in `sim/test_peak.py`, named
 in the log, second by second and with the same expected values:
 
@@ -69,7 +70,7 @@ The result is in `last-test.log`.
 Last run on 22 December 2026, integrated simulation only:
 
 - `Build.cmd`: both projects 0 errors, 0 warnings.
-- `Test-PLC.cmd`: 55 of 55 checks passed.
+- `Test-PLC.cmd`: 75 of 75 checks passed.
 - Break check: with the hold window in `LW_Interval` changed from 10 s to 5 s,
   the run failed at `IntervalFB.Elapsed_s` (899 instead of 5: the clock went
   back into the previous quarter hour). The line was restored and the run

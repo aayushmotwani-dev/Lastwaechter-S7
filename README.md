@@ -61,7 +61,7 @@ The same day per quarter hour: Off is over the limit in 5 intervals, Auto in non
     sim/test_chart.py      the two charts are valid SVG and show the right numbers
     sim/test_replay.py     the replay panel against the plant.run_day records
     plc/                   SCL, UDT and DB sources for TIA Portal, numbered in import order
-    codesys/               the SCL ported to CODESYS ST, 55 checks in the CODESYS simulation, see its README
+    codesys/               the SCL ported to CODESYS ST, 75 checks in the CODESYS simulation, see its README
     unity/                 3D twin of the plant corner, replay or live with CODESYS, see UNITY-DEMO.md
     web/                   browser replay of three simulated days, see WEB.md
 
