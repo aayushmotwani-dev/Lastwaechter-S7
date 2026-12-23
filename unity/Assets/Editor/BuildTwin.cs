@@ -45,7 +45,7 @@ public static class BuildTwin
 
         var cam = new GameObject("Camera") { tag = "MainCamera" }.AddComponent<Camera>();
         cam.clearFlags = CameraClearFlags.SolidColor;
-        cam.backgroundColor = new Color(0.643f, 0.659f, 0.678f);   // #A4A8AD, as in the Lichttest twin
+        cam.backgroundColor = new Color(0.643f, 0.659f, 0.678f);   // #A4A8AD
         cam.nearClipPlane = 0.05f;
         cam.farClipPlane = 60;
         cam.allowMSAA = true;

@@ -4,10 +4,9 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 
-// Operator panel in the style of HMI-Style.md and the Sortierband twin
-// (CellTwin.cs): grey, dark text, colour only for abnormal states and always
-// with a word or symbol. All text and background pairs pass WCAG AA (4.5:1);
-// the lowest is dim text #4A4A4A on #C8C8C8, 6.5:1.
+// Operator panel in ISA-101 style: grey, dark text, colour only for abnormal
+// states and always with a word or symbol. All text and background pairs pass
+// WCAG AA (4.5:1); the lowest is dim text #4A4A4A on #C8C8C8, 6.5:1.
 //
 // Buttons: grey is an action. In a row of choices the current one is dark
 // with white text. The suggested next action has a dark frame and starts

@@ -164,7 +164,7 @@ def text(body, loc, size, m, rot=(90 * DEG, 0, 0), align="CENTER", parent=None):
 
 
 def plate(body, centre, w, h, size):
-    """Sign plate facing -Y, white on #2B2B2B like the Sortierband signs."""
+    """Sign plate facing -Y, white on #2B2B2B."""
     x, y, z = centre
     box((x - w / 2, y - 0.006, z - h / 2), (x + w / 2, y, z + h / 2), LABEL, "plate", 0.002)
     text(body, (x, y - 0.0065, z), size, INK)
