@@ -6,13 +6,13 @@ connection below a set limit by pausing wallboxes, blocking a heat pump
 through SG Ready and delaying an air compressor, and it carries out the grid
 operator's §14a EnWG dimming signal.
 
-The program runs in the CODESYS simulation with an operator panel, 75
-automated checks and a Unity 3D twin of the plant that it controls live. A
-Python simulator stands in for the meters, the wallboxes and the factory,
-including a Modbus TCP server. The same logic is also written in Siemens SCL
-for an S7-1200 G2, reading and setting the devices over Modbus TCP with
-MB_CLIENT (`plc/`). That version is not compiled in TIA Portal yet:
-[docs/tia-notes.md](docs/tia-notes.md).
+The program runs in the CODESYS simulation with an operator panel, automated
+checks and a Unity 3D twin of the plant that it controls live. It has no
+fieldbus connection there; meters and wallboxes are simulated. The same logic
+is also written in Siemens SCL for an S7-1200 G2 (`plc/`), where it talks to the
+devices over Modbus TCP. That version is not compiled in TIA Portal yet
+([docs/tia-notes.md](docs/tia-notes.md)); its Modbus requests are tested against
+a Modbus TCP server in Python.
 
 ![Unity twin driven by the CODESYS simulation](docs/twin-live.gif)
 
@@ -59,7 +59,7 @@ the tests.
 | ![Twin, §14a dimming](docs/twin-14a.jpg) | ![Twin, meter fault](docs/twin-meter-fault.jpg) |
 | §14a signal from the grid operator: both wallboxes are held at 6 A, about 4.1 kW each, below the 4.2 kW the rule allows. | Grid meter fault: the PLC has no valid power value, shows "--" and sheds one load after the other. |
 | ![CODESYS panel, §14a dimming](docs/codesys-14a.png) | ![CODESYS panel, meter fault](docs/codesys-meter-fault.png) |
-| The PLC program in CODESYS with its operator panel, §14a active. | The same panel during the meter fault: F01 in red, all four loads shed. |
+| The PLC program in CODESYS with its operator panel, §14a active. The simple plant inside this project does not dim the heat pump, so it stays at 9 kW here. | The same panel during the meter fault: F01 in red, all four loads shed. |
 
 ## Result of one simulated day
 
@@ -74,10 +74,10 @@ Remake it with `python sim/replay.py --chrome <chrome.exe> --ffmpeg <ffmpeg.exe>
 
 One simulated factory day: without the load manager the highest 15-min average
 is 160.4 kW, with it 140.9 kW, below the 150 kW limit.
-Between 10:30 and 11:30 Auto draws more than Off: the two cars that were
+Between 10:30 and 11:45 Auto draws more than Off: the two cars that were
 held back during the morning peak catch up on charging. The energy is moved,
 not lost; both cars are full by 12:00 in both runs. During the §14a window
-both runs limit the wallboxes and the heat pump to 4.2 kW each.
+both runs limit each wallbox and the heat pump to at most 4.2 kW.
 
 ![15-min average per interval, Off vs Auto](docs/intervals.svg)
 
@@ -89,7 +89,7 @@ The same day per quarter hour: Off is over the limit in 5 intervals, Auto in non
 plc/*.scl + *.db + *.udt   the same logic in Siemens SCL, Modbus TCP with MB_CLIENT
   |
   |-- codesys/src/*.st     port to CODESYS ST, runs in the CODESYS simulation
-  |      |                 with a simple simulated plant, 75 checks, operator panel
+  |      |                 with a simple simulated plant and operator panel
   |      '-- TCP 127.0.0.1 Start-Live.cmd: the twin is the plant, it sends the
   |                        load inputs, the PLC answers with relays, setpoints
   |                        and alarms
@@ -108,20 +108,29 @@ second: the twin sends the plant inputs, `session.py` writes them into PLC
 variables and answers with the PLC outputs. The PLC clock runs about five
 times faster than real time. Details: [codesys/README.md](codesys/README.md).
 
+## Why it sheds this way
+
+- The PLC acts on the predicted 15-minute average, not on the power of the
+  moment. A short spike costs nothing; a high average costs money for a year.
+- The fixed order is wallboxes, heat pump, compressor: a parked car can wait for
+  hours, the air pressure cannot.
+- When the grid meter fails, the PLC sheds everything it may. It cannot know how
+  close the peak is, and a pause costs less than a new yearly peak.
+- The §14a signal goes to the heat pump by wire as well, so it is dimmed even
+  with the PLC in stop. The wallboxes fall back to 6 A by themselves.
+- After dimming, the wallboxes come back one at a time. Both at once would add
+  13.7 kW within a second.
+
+Known limits: the log holds one day and is lost in a power cycle, and 6 A is
+above 4.2 kW when the grid voltage is above 233 V
+([spec, sections 7 and 10](docs/01-spec.md)).
+
 ## Status
 
-| Part | State |
-|------|-------|
-| CODESYS program (codesys/) | runs in the CODESYS simulation, 75 checks pass, operator panel |
-| Unity twin (unity/) | replay and live with CODESYS, 16 EditMode tests pass |
-| Python reference logic (sim/peak.py) | done, 54 unit tests pass |
-| Modbus TCP simulator (sim/modbus_sim.py, sim/plant.py) | done, 12 unit tests and 2 end-to-end tests pass, tested on localhost only |
-| Property and fuzz tests (sim/test_monkey.py) | done, see Tests |
-| Browser replay (web/) | three simulated days, checked against a fresh model run |
-| Specification, I/O list, algorithm, test plan | written |
-| Siemens version (plc/) | written and compared line by line with sim/peak.py after each change, not compiled yet. PLCSIM tests and WinCC screens not done. See [docs/tia-notes.md](docs/tia-notes.md). |
-
-All of it is tested in simulation only, with no real hardware.
+Everything is tested in simulation only, with no real hardware. The CODESYS
+program, the Python logic, the Modbus simulator and the Unity twin run. The
+Siemens version is written and compared with `sim/peak.py` after each change,
+but not compiled yet; the PLCSIM tests and the WinCC screens are not done.
 
 ## Folders
 
@@ -129,8 +138,9 @@ All of it is tested in simulation only, with no real hardware.
     docs/02-io-list.md     digital I/O, Modbus register map, count check
     docs/03-algorithm.md   the peak-load logic step by step with a worked example
     docs/04-test-plan.md   33 test cases for PLCSIM against the simulator
-    docs/05-hmi.md         WinCC Unified screens, tags, alarm texts, colours
+    docs/05-hmi.md         planned WinCC Unified screens, tags, alarm texts, colours
     docs/learn.md          background for readers new to Siemens and Modbus
+    docs/testing.md        what the tests check and which bugs they found
     docs/tia-notes.md      Siemens version: importing, PLCSIM, instructions still to confirm
     sim/peak.py            decision logic in Python, the reference for the SCL
     sim/plant.py           factory model; run it to simulate one day
@@ -144,7 +154,7 @@ All of it is tested in simulation only, with no real hardware.
     sim/test_chart.py      the two charts are valid SVG and show the right numbers
     sim/test_replay.py     the replay panel against the plant.run_day records
     plc/                   SCL, UDT and DB sources for TIA Portal, numbered in import order
-    codesys/               the SCL ported to CODESYS ST, 75 checks in the CODESYS simulation, see its README
+    codesys/               the SCL ported to CODESYS ST, with panel and checks, see its README
     unity/                 3D twin of the plant corner, replay or live with CODESYS, see UNITY-DEMO.md
     web/                   browser replay of three simulated days, see WEB.md
 
@@ -152,8 +162,6 @@ All of it is tested in simulation only, with no real hardware.
 
 Python 3.12, standard library only. No packages to install.
 
-    python -m unittest discover sim      # all tests, about 18 s
-    python sim/test_monkey.py            # long property and fuzz run, about 35 s
     python sim/plant.py                  # one simulated day, with and without the manager
     python sim/chart.py                  # the same day as docs/day.svg and docs/intervals.svg
     python sim/modbus_sim.py             # Modbus server on 127.0.0.1:5020-5023
@@ -176,93 +184,18 @@ only.
 
 ## Tests
 
-`python -m unittest discover sim` runs 83 tests in about 18 s: 54 for the
-logic (worked example, shedding, §14a, meter checks, clock steps, alarms, edge
-cases), 12 for the Modbus simulator, 3 short property and fuzz tests, 6 for
-the charts, 6 for the replay, and 2 in `sim/test_e2e.py`. The first
-compares the job table in the SCL with section 5 of the I/O list. The second starts `modbus_sim.py` on 127.0.0.1
-and runs the 12 slots of "LW_Modbus" three times, with the function codes,
-addresses, lengths and ports read from the SCL and DB sources, then
-decodes the answers as the SCL does and compares them with the plant. A
-setpoint written in one plant second shows in IR 3 two plant seconds
-later, inside the 5 s of F05/F06.
+    python -m unittest discover sim      # 87 tests, about 15 s
+    python sim/test_monkey.py            # long run with random days, about 20 s
 
-`python sim/test_monkey.py` is the long run. For each of the seeds 11, 23,
-37, 41 and 59 it builds a random 50,000 s scenario (random load steps
-including PV export, meter dropouts, frozen and impossible meter values,
-counter resets, stuck and silent wallboxes, §14a signals, some of them on a
-quarter-hour boundary, clock steps of 1 s, 5 s, 1 h and 12 h in both
-directions, random parameters) and runs it three times: Off, Auto, and with
-random mode changes. After every second it checks:
+- The Python tests check the logic, the Modbus simulator and the charts.
+  `sim/test_monkey.py` runs random days with meter faults, stuck wallboxes and
+  clock steps, and checks the rules of the spec after every simulated second.
+- `codesys\Test-PLC.cmd` runs the PLC program in the CODESYS simulation and
+  compares it with the same expected values.
+- `Start-Live.cmd test` runs the Unity twin against the CODESYS simulation.
 
-- all values finite
-- no switch before the min on or min off time (the low-pressure restore is
-  the only exception, as in the spec)
-- restores and §14a releases in reverse shed order; at most one Auto action
-  per step delay
-- in fallback: P_need = 9999, no restores except max off, the next load
-  shed as soon as allowed
-- wallbox setpoint 0 or 6-16 A, at most 6 A while dimming, never both
-  raised in the same second
-- heat pump and wallboxes at most 4.2 kW in the plant while dimming
-- SG Ready only 1:0 or 0:0, relays follow the shed flags
-- no quarter hour recorded twice; a valid record has no fault or clock step
-  in it and matches the real energy of the plant
-- a valid Auto quarter hour above the limit only when F08 was on in it
-
-Then it sends 10,000 random and broken Modbus frames per seed to the
-simulator and compares every answer with an independent model of the Modbus
-rules. Runtime about 35 s. Seeds 100-199 were also run once with
-0 violations.
-
-Other checks, run on Windows:
-
-- `codesys\Test-PLC.cmd` builds the CODESYS project and runs 75 checks in the
-  simulation: 55 for the load logic, second by second with the same expected
-  values as `sim/test_peak.py`, and 20 for the panel texts.
-- `Start-Live.cmd test` runs the twin against the CODESYS simulation and ends
-  with CLOSED LOOP PASS.
-- 16 EditMode tests in the Unity project compare the twin with rows printed
-  from the Python model and check that fans and the gauge needle turn in
-  their plane. `LocalDemo\Lastwaechter.exe -verifyTwin` ends with TWIN PASS.
-
-Found and fixed in this round:
-
-1. NaN from the meter passed the range check (F02) and made the energy NaN.
-2. Two loads reaching their max off time together came back in the same
-   second, ignoring the step delay.
-3. A max off time shorter than the min off time restored a load too early.
-4. The quarter hour after a clock jump started as valid although part of it
-   was missing; a clock set back by 5 s over a boundary closed the same
-   quarter hour twice (the earlier fix only covered 1 s).
-5. After a start-up or a clock jump in the middle of a quarter hour the
-   prediction counted the missing part as 0 kW: at 172 kW it said 86 kW and
-   nothing was shed.
-6. A clock step made the logic count up to 10 s in one real second, so min
-   on and min off times could be cut short. Each call now counts 1 s.
-7. At constant power exactly on the target, rounding gave P_need of
-   +0.000000000002 kW (Python) or up to +0.07 kW (Real) and shed a load.
-8. The §14a seconds per quarter hour were off by one at the start of the
-   signal.
-9. The Modbus simulator answered a function code 6 frame of the wrong length
-   with exception 2 instead of 3, and kept a silent connection open forever.
-
-One effect stays: when the manager has run out of loads to shed (F08), loads
-shed earlier can catch up in that quarter hour (a compressor refilling, a
-car charging later). In 17 of the 100 extra seeds such a quarter hour ended
-higher than without the manager, by up to 5.8 kW. The test reports these
-cases instead of failing.
-
-Break check: the code was changed on purpose in 68 ways (such as `>=`
-to `>`, a removed condition, a missing `break`); each change made at least
-one test fail, and every test failed for at least one change.
-
-The SCL matches sim/peak.py line by line, with these intended differences:
-"LW_Shed" has an extra output Target_kW for the HMI; the PLC computes in
-32-bit Real instead of 64-bit floats (covered by the 0.1 kW band); and the
-mapping in OB1 (availability from Modbus faults, sub-meter fallback,
-pressure switch) is not in peak.py but is copied in the PLC model of
-sim/test_monkey.py.
+What is checked, the bugs these tests found and the effects that remain:
+[docs/testing.md](docs/testing.md).
 
 ## Facts and sources
 

@@ -1,8 +1,8 @@
 # Lastwaechter S7: Learning guide
 
-For an electrical engineer who is new to Siemens PLC programming. Read it
-once from top to bottom, then keep it next to the code. Click-by-click TIA
-Portal steps come later, written from real screenshots.
+Background for readers who are new to PLC programming, load management or
+Modbus. It uses the names of the Siemens version in plc/. The CODESYS version in
+codesys/src has the same logic; codesys/README.md lists the differences.
 
 ## 1. What the project does in one paragraph
 
@@ -10,8 +10,8 @@ A factory pays its grid fee partly on the highest 15-minute average power of
 the year. The PLC watches the grid meter every second, predicts where the
 current quarter hour will end, and switches off loads that can wait
 (wallboxes, heat pump, compressor) before the limit is crossed. It also
-obeys the grid operator's §14a dimming signal. Everything is tested against
-a Python program that pretends to be the meters and wallboxes.
+obeys the grid operator's §14a dimming signal. The program runs in the CODESYS
+simulation; the logic is also tested in Python, second by second.
 
 ## 2. The files
 
@@ -20,12 +20,14 @@ a Python program that pretends to be the meters and wallboxes.
 | docs/01-spec.md | What the system must do: plant, limits, rules, faults. Read this first. |
 | docs/02-io-list.md | Every input, output and Modbus register with its address. |
 | docs/03-algorithm.md | The peak-load logic step by step, with a worked example. |
-| docs/04-test-plan.md | Tests to run in PLCSIM later. |
-| sim/peak.py | The logic in Python. The PLC code is a copy of it. |
+| docs/04-test-plan.md | Planned tests of the Siemens version in PLCSIM. |
+| sim/peak.py | The logic in Python, the reference for the PLC code. |
 | sim/plant.py | A model of the factory: base load, compressor, heat pump, cars. |
 | sim/modbus_sim.py | Modbus TCP server that shows the factory model to the PLC. |
-| sim/test_*.py | Unit tests for the two Python files above. |
-| plc/*.udt, *.db, *.scl | The PLC program as text, to import into TIA Portal. |
+| sim/test_*.py | Tests for the Python files above. |
+| codesys/ | The PLC program in Structured Text, with its projects and checks. |
+| plc/*.udt, *.db, *.scl | The Siemens version as text, to import into TIA Portal. |
+| unity/, web/ | The 3D twin and the browser replay. |
 
 ## 3. The 15-minute average and why it costs money
 
@@ -125,7 +127,7 @@ see a new request.
 ## 7. How the Python simulator stands in for real devices
 
 In a real plant the PLC talks to a meter at, say, 192.168.0.20:502 and to
-each wallbox at its own address. In the test setup, sim/modbus_sim.py runs on
+each wallbox at its own address. In the test setup for the Siemens version, sim/modbus_sim.py runs on
 the PC and opens four ports, 5020-5023, one per device. Behind them sits the
 factory model from sim/plant.py, which moves forward one second per tick:
 
@@ -143,11 +145,11 @@ make the meter report nonsense with `meter bad`, to test the fault handling.
 
 ## 8. Why the logic is written twice
 
-The PLC code cannot be tested before TIA Portal is installed, and even then
-PLCSIM tests are slow. So the logic is written in Python first (sim/peak.py)
-and tested with unit tests in a few seconds. The SCL blocks copy it step
-by step with the same names. When a PLCSIM test fails later, you can check
-the same case in Python and see whether the rule or the translation is wrong.
+Tests in a PLC simulation are slow: one quarter hour takes a while even with a
+fast clock. So the logic is written in Python first (sim/peak.py) and tested
+with unit tests in a few seconds. The PLC blocks copy it step by step with the
+same names. When a check in the PLC simulation fails, you can run the same case
+in Python and see whether the rule or the translation is wrong.
 
 Unit tests only check the cases someone thought of. sim/test_monkey.py adds
 two other kinds:
@@ -159,7 +161,7 @@ two other kinds:
   before its min on time" or "a quarter hour is never recorded twice". The
   seed makes a failing day repeatable: run it again with the same number and
   the same failure appears. This found five bugs that no unit test had
-  caught (README, section Tests).
+  caught (docs/testing.md).
 - Fuzz tests: thousands of random and broken Modbus frames are sent to the
   simulator, and each answer is compared with a small independent model of
   the Modbus rules. A real meter or wallbox will also see broken frames, and
@@ -168,7 +170,7 @@ two other kinds:
 To check that the tests are worth something, each rule was broken on purpose
 once (for example `>=` changed to `>`), and a test failed every time.
 
-## 9. Words used in job ads
+## 9. German terms
 
 | German | English | Where in this project |
 |--------|---------|-----------------------|

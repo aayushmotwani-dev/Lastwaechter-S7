@@ -31,7 +31,8 @@ handled in step 1 below; spec section 10.1 gives the reasons.
    - step 1-10 s: normal.
    - step 0, or 86390-86399 (set back by up to 10 s): hold. The block works
      with the previous time until the clock has caught up.
-   - anything else: a jump. The running interval becomes invalid.
+   - anything else: a jump. The running interval becomes invalid. If the clock
+     stays inside the same quarter hour, E and Count start again at 0.
    dt = 1.
 2. Meter check, in this order:
    - no good Modbus read for 5 s: fault 1 (F01)
@@ -40,17 +41,16 @@ handled in step 1 below; spec section 10.1 gives the reasons.
    - energy counter unchanged for 10 s while P > 1 kW: fault 3 (F03).
      A working meter's counter rises at least 1 Wh every 3.6 s at 1 kW.
    With a fault, the last good power value is used.
-3. Energy: E = E + P x dt / 3600 (kWh). Highest power and the valid flag
+3. Energy: E = E + P x dt / 3600 (kWh), Count = Count + dt. Highest power and the valid flag
    are updated. The §14a seconds use the signal as it was at the previous
    call, since that is the state during the second just counted.
 4. Interval change: if seconds / 900 differs from the stored index, the
-   finished interval becomes a record (average = E / 0.25 h) and E starts
-   again at 0. The new interval is valid unless it is the first after
-   start-up or the clock jumped into it. Missing = seconds MOD
-   900 is the part of the new interval before this call (0 normally).
-5. Prediction: P_pred = (E + P x (t_rem + Missing) / 3600) / 0.25, with
-   t_rem = 900 - (seconds MOD 900). The missing part is counted at the
-   present power.
+   finished interval becomes a record (average = E / Count, with Count in
+   hours: 0.25 h normally) and E and Count start again at 0. The new interval
+   is valid unless it is the first after start-up or the clock jumped into it.
+5. Prediction: P_pred = (E + P x (900 - Count) / 3600) / 0.25. All seconds not
+   counted yet are taken at the present power: the ones still to come, and
+   after a start or a jump also the ones before it.
 
 ## 3. Steps of "LW_Shed" (once per second, after "LW_Interval")
 

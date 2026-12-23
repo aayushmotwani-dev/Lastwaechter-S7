@@ -1,12 +1,12 @@
 # Lastwaechter S7: Test plan for PLCSIM
 
-Version 0.1, December 2026. Not run yet: it needs TIA Portal and PLCSIM
-Advanced, which come with the trial license.
+Version 0.1, December 2026. Not run yet: it needs TIA Portal and a PLCSIM that
+can reach the PC over the network (docs/tia-notes.md).
 
 ## 1. Setup for all tests
 
-- PLC program from plc/ compiled and loaded into a PLCSIM Advanced instance
-  (CPU 1214C G2) that can reach the PC over the virtual Ethernet adapter.
+- PLC program from plc/ compiled and loaded into PLCSIM (CPU 1214C G2), with
+  a virtual Ethernet adapter to the PC.
 - "LW_Comm".Conn[1..4] point to the PC's IP address on that adapter, ports
   5020-5023. InterfaceId is the hardware identifier of the CPU's PROFINET
   interface.
@@ -29,7 +29,7 @@ states), the watch table the PLC side.
 The right column names the unit test in sim/test_peak.py or
 sim/test_modbus.py that checks the same rule in the Python reference. On top
 of these, sim/test_monkey.py runs random days with faults and clock steps and
-checks the rules of the spec after every second (README, section Tests).
+checks the rules of the spec after every second (docs/testing.md).
 
 ## 2. Test cases
 
@@ -59,10 +59,10 @@ checks the rules of the spec after every second (README, section Tests).
 | T22 | Limit exceeded alarm | Mode 0, Limit_kW = 100, wait for a quarter hour to close. | F07 on, Q0.5 on, Q0.6 off. Stays on until I0.2 is pressed. | Alarms.test_f07_latched_until_ack, Day.test_manager_keeps_the_limit (opposite case) |
 | T23 | Midnight | Set the PLC system time to 23:44:00 UTC. Wait until 00:00:30 UTC. | The record closed at 23:45 is invalid because of the clock jump. The record with Index = 95 (23:45-00:00) is valid, and the next interval has index 0. | IntervalRecord.test_midnight |
 | T24 | One hour in Auto | Simulator `--start 07:30`, Auto, defaults. Run 1 h. | No valid record above 150 kW. Compare with the Python day run (`python sim/plant.py`), which gives about 141 kW as the highest average in Auto. | Day.test_manager_keeps_the_limit |
-| T25 | PLC stop | Stop the PLCSIM CPU while loads are shed. | All Q outputs 0: compressor and heat pump released, collective fault relay de-energised. The simulator shows 6 A on both wallboxes after 30 s. | (wiring rule, spec section 7) |
+| T25 | PLC stop | Stop the PLCSIM CPU while loads are shed. | All Q outputs 0: compressor and heat pump released, collective fault relay de-energised. The simulator shows 6 A on both wallboxes after 30 s. Judge the relays by the Q outputs: the simulator keeps the last relay word it received. | (wiring rule, spec section 7) |
 | T26 | Wallbox ignores setpoint | Sim: `wb1 stuck`. Shed wallbox 1 (Limit_kW = 135). Then `wb1 free`. | The simulator keeps the old current in use on wallbox 1 (16 A, after 30 s its 6 A fallback) while the setpoint is 0 A. After about 5 s F05 is on and Loads[2].Available = FALSE. After `wb1 free` the setpoint is taken over and F05 clears. | OverTcp.test_stuck_wallbox_keeps_old_current |
 | T27 | Silent device does not delay the meter | Sim: `wb1 off` and `wb2 off`. Watch F01 and ErrorCount for 2 min. | F05 and F06 on, F01 stays off. ErrorCount rises by about one per wallbox read slot. If F01 trips, measure the time between two meter reads (connection timeout of MB_CLIENT) and note it. | (Modbus FB, no unit test) |
-| T28 | Clock stepped back | At hh:14:59 set the PLC clock back by 1 s, twice in a row, across the quarter-hour boundary. | One record for the quarter hour, not two. Energy_kWh matches PAvg_kW x 0.25. | IntervalRecord.test_clock_stepped_back |
+| T28 | Clock stepped back | At hh:14:59 set the PLC clock back by 1 s, twice in a row, across the quarter-hour boundary. | One record for the quarter hour, not two. PAvg_kW matches the average grid power; Energy_kWh is about 0.2 % above PAvg_kW x 0.25, because two seconds were counted twice. | IntervalRecord.test_clock_stepped_back, ClockEdges.test_small_steps_do_not_change_the_average |
 | T29 | §14a end with little room | Mode Auto, both cars charging, Limit_kW so that the room below 135 kW is about 5 kW. I0.0 = 1 for 1 min, then 0. | Both wallboxes stay at 6 A after I0.0 = 0, since 6.8 kW of room is needed per wallbox. Raise Limit_kW: wallbox 1 goes to 16 A first, wallbox 2 at least 10 s later. | DimmingEnds.test_stays_dimmed_without_room, DimmingEnds.test_shed_and_limited_comes_back_dimmed |
 | T30 | Clock jump of one hour | At about hh:07 set the PLC system time 1 h ahead. | The record of the running quarter hour and the one after the jump are invalid; the next one is valid. Right after the jump Pred_kW is close to GridP_kW, not half of it. | ClockEdges.test_jump_forward_one_hour, ClockEdges.test_jump_back_one_hour |
 | T31 | Restart in a quarter hour | Limit_kW = 135. At about hh:07:30 switch the PLCSIM CPU to STOP and back to RUN. | After the restart Pred_kW is close to GridP_kW and shedding starts within 10 s. The first record is invalid. | ClockEdges.test_start_in_the_middle_predicts_the_present_power |

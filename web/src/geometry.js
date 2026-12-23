@@ -1,5 +1,5 @@
 // Display only. Orthographic projection of cuboids in world coordinates, y up.
-// Greys for equipment, colour only for abnormal states (see HMI-Style.md).
+// Greys for equipment, colour only for abnormal states (ISA-101).
 const C={ink:'#1A1A1A',dark:'#505050',mid:'#8C8C8C',light:'#B4B4B4',pale:'#C8C8C8',alarm:'#B00020',warn:'#F2C200',green:'#2E9E4F'};
 function rig(canvas,w,h,angle=.32,elevation=.52){
  const c=canvas.getContext('2d'),d=window.devicePixelRatio||1;

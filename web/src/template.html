@@ -64,7 +64,7 @@ function draw(){
  paint();
  const a=v.alarm;
  $('alarm').className=a?a[0]:'';
- $('alarm').textContent=a?SIGN[a[0]]+a[1]:'\u25CB '+t(['Kein abnormaler Zustand','No abnormal state']);
+ $('alarm').textContent=a?SIGN[a[0]]+a[1]:'\u25CB '+t(['Keine Störung','No abnormal state']);
  $('stats').innerHTML=v.metrics.map(([k,x])=>'<article><small>'+k+'</small><b>'+x+'</b></article>').join('');
  $('clock').textContent=$('time').textContent=clock(i);
  $('seek').value=i;

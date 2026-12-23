@@ -1,10 +1,9 @@
 # Lastwaechter S7: HMI screens
 
-Version 0.1, December 2026. Screens for WinCC Unified, to be built in the TIA
-Portal V21 trial and run in the simulated runtime. Nothing is built yet.
+Version 0.1, December 2026. The planned screens for WinCC Unified, not built
+yet. The panel that exists is the CODESYS one, see codesys/README.md.
 
-The rules come from the shared style guide (Codex/HMI-Style.md, based on
-ISA-101): grey screens, colour only for abnormal states, every state also as
+The rules follow ISA-101: grey screens, colour only for abnormal states, every state also as
 text, the same names as in the code. The control names used below (Trend
 control, Alarm control, I/O field, Symbolic I/O field, Bar) are taken from
 the WinCC Unified documentation of earlier versions and are to be confirmed
@@ -98,7 +97,8 @@ forecast moves.
 
 The text in brackets in the load tiles is a symbol: a filled square for a
 load that runs, an empty square for a shed load. Shed is a normal state of
-the manager, so it is drawn in grey, not in a warning colour.
+the manager, so it is drawn in grey, not in a warning colour. The Unity twin
+differs here: its alarm list repeats the cabinet lamp "load shed" in yellow.
 
 ## 4. Loads (level 2)
 
@@ -168,7 +168,7 @@ One text per state, decided in this order:
 
 | Condition | Text | Colour |
 |-----------|------|--------|
-| NOT Available | NO COMM | red, white text |
+| NOT Available | NO CONTROL | red, white text |
 | ForceOn | FORCED ON (pressure low) | cyan |
 | Shed | SHED | grey, empty square |
 | Limited or "DI_14aDim" (wallboxes) | LIMITED 6 A | grey |
@@ -182,7 +182,7 @@ Word in OB1 (to check in the trial).
 
 | Code | Class | Alarm text | Cause | What to do |
 |------|-------|------------|-------|------------|
-| F01 | Alarm | Grid meter does not answer | no good Modbus read for 5 s: cable, IP address, meter power supply | Check the meter and the network. All loads are shed one by one until it answers. |
+| F01 | Alarm | Grid meter does not answer | no good Modbus read for 5 s: cable, IP address, meter power supply | Check the meter and the network. In AUTO all loads are shed one by one until it answers. |
 | F02 | Alarm | Grid power implausible | meter value below PMin_kW or above PMax_kW | Check the meter's register map and scaling; with PV, check PMin_kW. Fallback as F01. |
 | F03 | Alarm | Grid meter frozen | energy counter unchanged for 10 s while more than 1 kW flows | Check the meter; it may answer with old values. Fallback as F01. |
 | F04 | Alarm | Sub-meter does not answer | no good read for 5 s | Check the sub-meter. Heat pump and compressor are counted at nominal power. |
@@ -218,7 +218,7 @@ else. Normal running is grey and white, never green.
 
 Text:
 
-- Labels in capitals only for states (ON, SHED, NO COMM); everything else in
+- Labels in capitals only for states (ON, SHED, NO CONTROL); everything else in
   sentence case.
 - Values right-aligned with the unit after a space: "141.3 kW". Power with
   one decimal, energy with two, current and seconds without decimals.

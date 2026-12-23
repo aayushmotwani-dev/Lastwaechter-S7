@@ -3,8 +3,7 @@
 Version 0.1, December 2026
 
 The digital addresses follow the default layout of a CPU 1214C (14 digital
-inputs, 10 digital outputs), as in Lichttest S7. The tag names are what the
-program uses. Meter and wallbox values come over Modbus TCP, so no analog
+inputs, 10 digital outputs). The tag names are what the program uses. Meter and wallbox values come over Modbus TCP, so no analog
 inputs are needed.
 
 ## 1. Digital inputs

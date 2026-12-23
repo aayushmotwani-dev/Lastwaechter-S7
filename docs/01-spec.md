@@ -9,9 +9,11 @@ for a small factory. It keeps the 15-minute average power at the grid
 connection below a set limit by switching off or delaying loads that can wait,
 and it carries out the grid operator's dimming signal under §14a EnWG.
 
-The project runs on a simulated Siemens S7-1200 G2 (CPU 1214C G2). A Python
-program on the PC plays the meters and the wallboxes over Modbus TCP, so the
-whole system can be tested without hardware.
+The program runs in the CODESYS simulation, with a simulated plant in place of
+the meters and wallboxes. The same logic is written in SCL for a Siemens
+S7-1200 G2 (CPU 1214C G2) that reads them over Modbus TCP; it has not been
+compiled in TIA Portal yet. For that version a Python program on the PC plays
+the meters and the wallboxes.
 
 ## 2. Why the 15-minute peak costs money
 
@@ -124,9 +126,9 @@ Rules:
 4. If the air pressure falls below the minimum (pressure switch opens), the
    compressor comes back at once and is not shed while the pressure is low.
 5. Min on and min off times apply in every mode, with rule 4 as the only
-   exception, because they
-   protect the equipment (compressor motor starts per hour, heat pump
-   compressor, charging sessions of the cars).
+   exception, so that the manager does not switch a load too often. They count
+   from the last switch by the PLC. The compressor and the heat pump also start
+   and stop by their own controls; the PLC does not see or limit those starts.
 6. A wallbox that was held at the dimmed level (section 7) counts as a
    partly shed load after the signal ends. It goes back to full current
    through rule 2, with P_back = 11 - 4.2 = 6.8 kW, one wallbox per step.
@@ -165,6 +167,10 @@ box (Steuerbox) at the meter cabinet gives one relay contact.
 - Each wallbox is set at commissioning to fall back to 6 A if it gets no
   setpoint for 30 s, so a PLC or network failure also stays below 4.2 kW.
 - The dimming applies in all modes, including Off and Manual.
+- A device that cannot be set to exactly the reduced power has to go to the
+  next lower value it can do (BK6-22-300, Anlage 1, no. 4.6). Above about
+  233 V, 6 A is more than 4.2 kW, and the next lower value of these wallboxes
+  is 0 A. This version does not measure the voltage and stays at 6 A.
 - The peak-load logic keeps running. When it checks whether a shed §14a
   device may come back while dimming is on, it counts 4.2 kW instead of its
   nominal power.
@@ -192,7 +198,8 @@ Mode is selected on the HMI ("LW_Data".Mode).
 | Off (0) | No peak-load management. Shed loads come back after their min off time. |
 
 §14a dimming and the forced start of the compressor on low pressure apply in
-all three modes.
+all three modes. The max off times do not apply in Manual: a load the operator
+sheds stays off until the operator releases it.
 
 ## 9. Faults and messages
 
@@ -207,7 +214,7 @@ all three modes.
 | F07 | Limit exceeded | a valid quarter hour closed above Limit_kW | Alarm stays until acknowledged |
 | F08 | No reserve | P_need > 0 and no load left that may be shed | Warning while active |
 | F09 | Air pressure low | pressure switch open | Compressor forced on (info) |
-| F10 | PLC clock not set | system time year before 2025, or the clock cannot be read | Alarm; quarter hours would not match the meter |
+| F10 | PLC clock not set | system time year before 2025, or the clock cannot be read | Alarm; quarter hours would not match the meter. While the clock cannot be read, the second-by-second logic stands still: no load is shed or restored. Dimming and the forced start of the compressor still work, because they do not wait for the clock |
 | M01 | §14a dimming active | DI_14aDim = 1 | Message, logged in seconds per interval |
 
 F01-F07 and F10 switch the fault lamp on and open the collective fault relay
@@ -231,7 +238,7 @@ At the end of every quarter hour the PLC stores one record in a ring buffer
 of 96 records (one day) in "LW_Data".Log:
 
 - quarter hour index (0 = 00:00-00:15) and end time
-- energy in kWh and average power in kW
+- energy in kWh and average power in kW (over the seconds counted, see 10.1)
 - highest 1-second power
 - number of shed actions
 - seconds with §14a dimming active
@@ -251,17 +258,21 @@ OB1 runs the logic once per change of the clock second, so each call stands
 for one real second, whatever the clock says:
 
 - Clock set back by up to 10 s (NTP correction): the logic stays at the
-  latest time seen until the clock has caught up. Energy is still counted,
-  no quarter hour is closed twice, the record stays valid.
+  latest time seen until the clock has caught up. Energy is still counted and
+  no quarter hour is closed twice. The quarter hour then has up to 10 s more
+  than 900 (or fewer, if the clock was set forward). The average is taken over
+  the seconds counted, so it is still right and the record stays valid.
 - Clock set by more than 10 s in either direction: the running quarter hour
-  and the one the clock lands in are marked invalid. If the clock lands in
-  the middle of a quarter hour, the part before it is counted at the present
-  power for the prediction, so the manager does not see a half-empty
-  interval. The same applies to the first quarter hour after start-up.
+  and the one the clock lands in are marked invalid, and counting starts again.
+  The part of the quarter hour before the jump is taken at the present power
+  for the prediction, so the manager does not see a half-empty interval. The same applies to the first quarter hour after start-up.
 - After a step back of more than 10 s the same quarter hour index can occur
   twice in the log; the end time tells them apart.
 
-The HMI later writes the records to a CSV file.
+Limit of this version: "LW_Data" is not retentive and holds one day, so a power
+cycle clears the log and the parameters. For §14a the operator has to keep
+proof of each dimming and show it on request for two years (BK6-22-300,
+Anlage 1, no. 7). A real plant would write the records to a file or a database.
 
 ## 11. Out of scope
 
@@ -271,4 +282,5 @@ The HMI later writes the records to a CSV file.
   is either on at full or dimmed current or paused.
 - SG Ready state 3 (raised operation) to use cheap power.
 - Price signals, PV surplus charging, battery storage.
-- HMI screens (next step, after the PLC program has been tested in PLCSIM).
+- WinCC Unified screens (planned in docs/05-hmi.md). The operator panel that
+  exists is the CODESYS one.

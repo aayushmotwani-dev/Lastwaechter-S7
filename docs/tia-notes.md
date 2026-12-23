@@ -16,10 +16,10 @@ because OB1 uses them.
 
 ## PLCSIM and Modbus TCP
 
-The PLC talks Modbus TCP to the simulator on the PC. Traffic between a
-simulated CPU and the PC needs PLCSIM Advanced, which is part of the trial
-license; standard PLCSIM is not expected to pass it (to confirm when
-installing). Until then only the Python side runs.
+The PLC talks Modbus TCP to the simulator on the PC. For that the simulated CPU
+needs a network connection to the PC (a virtual Ethernet adapter, in S7-PLCSIM
+Advanced). Whether S7-PLCSIM V9 offers this for the S7-1200 G2 is still to be
+confirmed. Until then only the Python side of the Modbus link is tested.
 
 ## Siemens instructions used, and what has been checked
 
