@@ -23,7 +23,8 @@ VAR
     hideRed : BOOL;                 // red alarm line hidden unless an alarm (F01-F07, F10) is the most important
     hideYellow : BOOL;              // yellow line hidden unless the warning F08 is the most important
     hideAbove : BOOL;               // yellow ABOVE LIMIT hidden while the forecast is below the limit
-    hideFallback : BOOL;            // meter fault fallback text hidden while Need_kW is a real value
+    hideFallback : BOOL;            // meter fault text hidden while the grid meter value is good
+    hideShedAll : BOOL;             // 'shed one by one' hidden unless AUTO works without a meter value
     hideNoComm : ARRAY[1..4] OF BOOL;
     hideAlarm : ARRAY[1..11] OF BOOL;   // alarm list: F01..F10, then M01
 END_VAR
@@ -119,7 +120,10 @@ hideYellow := top <> 8;
 // What to do next: the most important alarm first, then the mode and the forecast.
 CASE top OF
     1, 2, 3:
-        nextText := 'Check the grid meter and the network. Until then the loads are shed one by one.';
+        nextText := 'Check the grid meter and the network.';
+        IF PLC_PRG.LW_Data.Mode = 1 THEN
+            nextText := CONCAT(nextText, ' Until then the loads are shed one by one.');
+        END_IF;
     4:
         nextText := 'Check the sub-meter. Heat pump and compressor count at nominal power.';
     5:
@@ -146,7 +150,8 @@ END_CASE;
 
 hideAbove := PLC_PRG.IntervalFB.Pred_kW <= PLC_PRG.LW_Data.Par.Limit_kW;
 limitText := SEL(hideAbove, 'ABOVE LIMIT', 'BELOW LIMIT');
-hideFallback := PLC_PRG.ShedFB.Need_kW < 9000.0;
+hideFallback := PLC_PRG.IntervalFB.MeterOk;
+hideShedAll := hideFallback OR PLC_PRG.LW_Data.Mode <> 1;
 
 last := (PLC_PRG.LW_Data.LogNext + 95) MOD 96;
 lastAvg := PLC_PRG.LW_Data.Records[last].PAvg_kW;
@@ -161,7 +166,7 @@ END_IF;
 // Load states, in this order (docs/05-hmi.md section 8)
 FOR k := 1 TO 4 DO
     IF NOT PLC_PRG.LW_Data.Loads[k].Available THEN
-        loadState[k] := 'NO COMM';
+        loadState[k] := 'NO CONTROL';
     ELSIF PLC_PRG.LW_Data.Loads[k].ForceOn THEN
         loadState[k] := 'FORCED ON (pressure low)';
     ELSIF PLC_PRG.LW_Data.Loads[k].Shed THEN

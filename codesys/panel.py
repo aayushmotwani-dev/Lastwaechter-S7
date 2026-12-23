@@ -3,7 +3,7 @@
 # through the CODESYS visualization scripting API. Edit LAYOUT, then run
 # Build.cmd. Runs in the CODESYS script runtime (IronPython 2.7).
 #
-# Look: ISA-101 style as in Codex/HMI-Style.md. Grey background, colour only
+# Look: ISA-101 style. Grey background, colour only
 # for an alarm (red, with a white square) and a warning (yellow, with a black
 # circle).
 # Every state is also a word. The display texts come from src/PanelText.st.
@@ -79,7 +79,7 @@ def load_row(k, y):
     return [
         box(510, y, 130, 30, ' %s', P + 'LW_Data.Loads[%d].Name' % k),
         box(640, y, 190, 30, ' %s', T + 'loadState[%d]' % k),
-        box(640, y, 190, 30, '        NO COMM', fill=RED, frame=RED, fg=WHITE, bold=True, hide=hide),
+        box(640, y, 190, 30, '        NO CONTROL', fill=RED, frame=RED, fg=WHITE, bold=True, hide=hide),
         mark(648, y + 7, 16, WHITE, 'Rectangle', hide),
         box(830, y, 80, 30, '%.1f kW ', P + 'LW_Data.Loads[%d].PAct_kW' % k, align='RIGHT'),
         box(910, y, 80, 30, ' %s', T + 'loadTime[%d]' % k),
@@ -121,7 +121,8 @@ LAYOUT = [
     label(10, 334, 200, 30, 'Power to take off'),
     box(210, 334, 120, 30, '%.1f kW ', P + 'ShedFB.Need_kW', align='RIGHT'),
     label(340, 334, 150, 30, ' negative: room', size=12),
-    box(210, 334, 280, 30, ' Meter fault: shed one by one', hide=T + 'hideFallback'),
+    box(210, 334, 280, 30, ' --   meter fault', hide=T + 'hideFallback'),
+    box(210, 334, 280, 30, ' Meter fault: shed one by one', hide=T + 'hideShedAll'),
     label(10, 368, 200, 30, 'Time in quarter hour'),
     box(210, 368, 120, 30, '%d of 900 s ', P + 'IntervalFB.Elapsed_s', align='RIGHT'),
     label(10, 402, 200, 30, 'Last quarter hour'),

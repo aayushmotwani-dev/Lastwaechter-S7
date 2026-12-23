@@ -1,4 +1,4 @@
-# Builds <Name>.project and <Name>-HMI.project from src/*.st, starting from an
+# Builds Lastwaechter.project and Lastwaechter-HMI.project from src/*.st, starting from an
 # empty project with a CODESYS Control Win V3 x64 device. Runs in the CODESYS
 # script runtime (see Build.cmd). The src folder is the source; the projects
 # are generated, so edit src and rebuild. The HMI project also gets the
@@ -8,7 +8,7 @@ import os,sys,glob,codecs,shutil,tempfile,traceback
 here=os.path.dirname(os.path.abspath(globals().get('__file__') or sys.argv[0]))
 sys.path.insert(0,here)
 import panel
-name=os.path.basename(os.path.dirname(here)).split('-')[0]
+name='Lastwaechter'
 log=codecs.open(os.path.join(here,'build.log'),'w','utf8')
 def note(s):
  log.write(unicode(s)+'\n')

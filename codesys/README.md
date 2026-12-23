@@ -44,10 +44,10 @@ old current limit), `ClockFail`, `SimYear`.
 ## Tests
 
 `Test-PLC.cmd` copies the project to a temporary folder, builds it, logs in to
-the simulation and runs 75 checks: 55 for the load logic and 20 for the panel
-texts. With the clock paused, each step is one
-simulated second, so the checks follow the tests in `sim/test_peak.py`, named
-in the log, second by second and with the same expected values:
+the simulation and runs 82 checks: 58 for the load logic and 24 for the panel
+texts. With the clock paused, each step is one simulated second, so the checks
+follow the tests in `sim/test_peak.py`, named in the log, second by second and
+with the same expected values:
 
 - prediction of the interval average from the present power (100.0 kW)
 - clock set back 6 s over a quarter-hour boundary: held, no record closed twice
@@ -57,8 +57,9 @@ in the log, second by second and with the same expected values:
 - min off time 60 s and min on time 120 s, to the second (Manual mode)
 - F10 for a failed clock read and for a year before 2025
 - NaN from the meter: F02 and the prediction holds the last good value
-- a full UTC quarter hour over the limit: record with index, valid, 163.0 kW
-  average, F07 latched until acknowledged
+- a full UTC quarter hour over the limit with a clock correction of -9 s in it:
+  record with index, valid, 163.0 kW average, F07 latched until acknowledged
+- low air pressure while the clock read fails: compressor released
 - max off time 600 s of the compressor while the need is still above zero, F08
 - with the clock running: dimming, F01, F03, shedding at 165 kW base load,
   pressure override with F09
@@ -67,14 +68,14 @@ The result is in `last-test.log`.
 
 ## Verification
 
-Last run on 22 December 2026, integrated simulation only:
+Last run on 23 December 2026, integrated simulation only:
 
 - `Build.cmd`: both projects 0 errors, 0 warnings.
-- `Test-PLC.cmd`: 75 of 75 checks passed.
-- Break check: with the hold window in `LW_Interval` changed from 10 s to 5 s,
-  the run failed at `IntervalFB.Elapsed_s` (899 instead of 5: the clock went
-  back into the previous quarter hour). The line was restored and the run
-  passed again.
+- `Test-PLC.cmd`: 82 of 82 checks passed.
+- Break check (22 December): with the hold window in `LW_Interval` changed
+  from 10 s to 5 s, the run failed at `IntervalFB.Elapsed_s` (899 instead of
+  5: the clock went back into the previous quarter hour). The line was
+  restored and the run passed again.
 
 Siemens compilation, PLCSIM, Modbus devices and real hardware are not covered
 by this.
@@ -97,7 +98,8 @@ by this.
   of day, a `TIME`, not a `DTL`.
 - The simulated plant is simpler than `sim/plant.py`: a constant base load
   (`Base_kW`), the heat pump at 9 kW and the compressor at 22 kW unless
-  blocked, and each wallbox at 0.6875 kW per ampere of its current limit.
+  blocked (the §14a signal does not dim this heat pump; in live mode the twin
+  does it), and each wallbox at 0.6875 kW per ampere of its current limit.
 
 ## Live link
 
@@ -118,7 +120,7 @@ Protocol, lock-step over TCP on 127.0.0.1:
 - `session.py` takes the load powers from the line. It replaces the player's
   base load with the base load of `sim/plant.py` (`BASE_PROFILE`) at the PLC's
   time of day; anything the player adds above its own 87 kW base, such as its
-  "Base 165 kW" button, stays as an extra load. It integrates its own energy
+  "Extra load" button, stays as an extra load. It integrates its own energy
   counter from the first `energyWh`. Then it writes the values, advances the
   PLC clock by one second (`StepOnce`) and answers with one line of 26 values:
   `secOfDay GridP_kW Pred_kW CompBlock HpSG1 Wb1Set_A Wb2Set_A LampDim
@@ -136,12 +138,11 @@ Protocol, lock-step over TCP on 127.0.0.1:
   when the player closes the connection or exits. If no line arrives for 35 s,
   the session stops with an error.
 
-Timing: one exchange is one simulated second and takes about 200 ms on this PC,
-so the PLC clock runs about five times faster than real time. The panel shows
-the measured rate.
-The live day starts at 07:00, when the base load of the profile is 120 kW.
-`secOfDay` is the simulated time; `PlcMs` is the PLC uptime in ms at the moment
-of the answer.
+Timing: one exchange is one simulated second and takes about 200 ms on the
+development PC, so the PLC clock runs about five times faster than real time.
+The panel shows the measured rate. The live day starts at 07:00, when the base
+load of the profile is 120 kW. `secOfDay` is the simulated time; `PlcMs` is
+the PLC uptime in ms at the moment of the answer.
 
 If `LIVE_PLAYER` is set, that program is started instead of the Unity player,
 to test the link without Unity. The log is `live.log`, or
@@ -158,7 +159,7 @@ Application > OperatorPanel (1000 x 760 pixels).
 | Alarm | The most important active alarm, red for F01 to F07 and F10, yellow for F08, grey for F09 and M01, with the number of further alarms |
 | Next step | What to do now, e.g. `Read the log to find what ran, then press Acknowledge F07.` |
 | 15-minute average | Forecast with `BELOW LIMIT` or yellow `ABOVE LIMIT`, target, peak limit (click to change, 50 to 400 kW), grid power, power to take off, time in the quarter hour, last quarter hour with `VALID`/`INVALID`, shed actions |
-| Loads | Per load in shed order: name, state (`[#] ON`, `[ ] SHED`, `[#] LIMITED 6 A`, `FORCED ON (pressure low)`, red `NO COMM`), power and time in this state; set current of both wallboxes |
+| Loads | Per load in shed order: name, state (`[#] ON`, `[ ] SHED`, `[#] LIMITED 6 A`, `FORCED ON (pressure low)`, red `NO CONTROL`), power and time in this state; set current of both wallboxes |
 | Alarms | F01 to F10 and M01 with their text; an active one turns red or yellow (grey frame for F09 and M01) and reads `ACTIVE` |
 | Controls | Switches `§14a dimming signal: off/ON` and `Air pressure: OK/LOW`, push button `Acknowledge F07`, base load field (click to change) |
 | Fault simulation | Switches for grid meter fault (F01), freeze meter (F03), wallbox 1 fault (F05), wallbox 2 fault (F06) and the simulated clock (running/PAUSED) |
