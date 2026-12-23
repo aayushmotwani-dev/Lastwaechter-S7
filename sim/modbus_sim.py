@@ -23,7 +23,7 @@ from plant import Plant
 EX_FUNCTION, EX_ADDRESS, EX_VALUE = 1, 2, 3
 BASE_PORT = 5020
 IDLE_TIMEOUT_S = 60.0     # drop a connection that sends nothing for this long
-# ponytail: one lock for all devices and the plant; per-device locks if it ever matters
+# One lock for all devices and the plant. Enough for four slow connections.
 LOCK = threading.Lock()
 
 

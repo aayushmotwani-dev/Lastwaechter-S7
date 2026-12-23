@@ -174,6 +174,13 @@ class Dimming14a(unittest.TestCase):
         out = outputs(loads, par, False)
         self.assertEqual((out["sg1"], out["sg2"], out["comp_block"]), (True, False, True))
 
+    def test_low_pressure_releases_the_compressor_without_the_second_tick(self):
+        # with a failed clock read shed_step() does not run, so the output
+        # itself has to follow the pressure switch
+        loads = default_loads()
+        loads[3].shed = loads[3].force_on = True
+        self.assertFalse(outputs(loads, Params(), False)["comp_block"])
+
     def test_restore_counts_dimmed_power(self):
         # room 5 kW: a wallbox (11 kW) only fits while it is dimmed to 4.2 kW
         for dim, expect in ((False, True), (True, False)):
@@ -477,6 +484,31 @@ class ClockEdges(unittest.TestCase):
     def test_start_in_the_middle_predicts_the_present_power(self):
         iv, _ = self.run_clock(range(T8 + 450, T8 + 452), 172.0)
         self.assertAlmostEqual(iv.pred_kw, 172.0, places=6)
+
+    def test_small_steps_do_not_change_the_average(self):
+        # 149 kW all the time: no clock correction may turn that into a valid
+        # record above 150 kW, or F07 would be a false alarm
+        for step in (-9, -5, -1, 5, 10):
+            with self.subTest(step=step):
+                tods = list(range(T8 - 5, T8 + 500)) + list(range(T8 + 499 + step, T8 + 905))
+                iv, recs = self.run_clock(tods, 149.0)
+                self.assertEqual((recs[-1]["index"], recs[-1]["valid"]), (32, True))
+                self.assertAlmostEqual(recs[-1]["p_avg_kw"], 149.0, places=6)
+                self.assertAlmostEqual(iv.pred_kw, 149.0, places=6)
+
+    def test_prediction_after_a_small_step(self):
+        # set back by 9 s, 11 s before the end of the quarter hour
+        tods = list(range(T8 - 5, T8 + 890)) + list(range(T8 + 880, T8 + 899))
+        iv, _ = self.run_clock(tods, 149.0)
+        self.assertAlmostEqual(iv.pred_kw, 149.0, places=6)
+
+    def test_jump_inside_the_quarter_hour(self):
+        for start in (T8 + 700, T8 + 100):      # forward and back by 300 s
+            with self.subTest(start=start):
+                tods = list(range(T8 - 5, T8 + 401)) + list(range(start, start + 10))
+                iv, _ = self.run_clock(tods, 172.0)
+                self.assertAlmostEqual(iv.pred_kw, 172.0, places=6)
+                self.assertFalse(iv.valid)
 
     def test_jump_forward_one_hour(self):
         tods = list(range(T8 + 890, T8 + 905)) + list(range(T8 + 3600 + 905, T8 + 3600 + 2710))

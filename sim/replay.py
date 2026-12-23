@@ -25,7 +25,7 @@ W, H = 1920, 1080
 ROOT = Path(__file__).resolve().parent.parent
 FRAMES = ROOT / "build" / "replay"
 
-# HMI colours (HMI-Style.md): grey for normal, colour only for abnormal states
+# HMI colours (ISA-101): grey for normal, colour only for abnormal states
 HMI_BG, HMI_PANEL, HMI_EDGE = "#DCDCDC", "#E8E8E8", "#9A9A9A"
 WARN, INFO, ALARM = "#F2C200", "#00A3C4", "#D00000"
 

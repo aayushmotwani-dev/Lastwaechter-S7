@@ -35,7 +35,7 @@ VERSION : 0.1
       EPrev_Wh : UDInt;
       ESame_s : DInt;
       DimPrev : Bool;
-      Missing_s : DInt;   // seconds of the running interval before it was observed
+      Count_s : DInt;   // seconds counted in Energy_kWh
    END_VAR
 
    VAR_TEMP
@@ -46,7 +46,6 @@ VERSION : 0.1
       jump : Bool;
       p : Real;
       idx : DInt;
-      tRem : DInt;
    END_VAR
 
 
@@ -100,6 +99,7 @@ BEGIN
 	REGION Integrate the last second into the running interval
 	    IF #Index >= 0 THEN
 	        #Energy_kWh := #Energy_kWh + #p * DINT_TO_REAL(#Dt_s) / 3600.0;
+	        #Count_s := #Count_s + #Dt_s;
 	        #PMax_kW := MAX(IN1 := #PMax_kW, IN2 := #p);
 	        IF #DimPrev THEN   // the signal as it was during that second
 	            #Dim_s := #Dim_s + #Dt_s;
@@ -118,7 +118,9 @@ BEGIN
 	        IF #Index >= 0 THEN
 	            #Record.Index := DINT_TO_INT(#Index);
 	            #Record.Energy_kWh := #Energy_kWh;
-	            #Record.PAvg_kW := #Energy_kWh / 0.25;
+	            // over the seconds counted: 900, or a few more or less after a
+	            // small clock step
+	            #Record.PAvg_kW := #Energy_kWh / (DINT_TO_REAL(#Count_s) / 3600.0);
 	            #Record.PMax_kW := #PMax_kW;
 	            #Record.ShedEvents := #ShedCount - #ShedAtStart;
 	            #Record.Dim_s := #Dim_s;
@@ -128,20 +130,24 @@ BEGIN
 	        // complete unless this is the first interval after start-up or the
 	        // clock jumped into it (steps of up to 10 s cross one boundary at most)
 	        #Valid := #Index >= 0 AND NOT #jump;
-	        // the part before the first call is counted at the present power
-	        #Missing_s := #secOfDay MOD 900;
 	        #Index := #idx;
 	        #Energy_kWh := 0.0;
+	        #Count_s := 0;
 	        #PMax_kW := 0.0;
 	        #ShedAtStart := #ShedCount;
 	        #Dim_s := 0;
+	    ELSIF #jump THEN
+	        // clock set inside the quarter hour: start counting again
+	        #Energy_kWh := 0.0;
+	        #Count_s := 0;
 	    END_IF;
 	END_REGION
 
 	REGION Prediction of the interval average
+	    // Every second that was not counted, past or still to come, is taken at
+	    // the present power.
 	    #Elapsed_s := #secOfDay MOD 900;
-	    #tRem := 900 - #Elapsed_s;
-	    #Pred_kW := (#Energy_kWh + #p * DINT_TO_REAL(#tRem + #Missing_s) / 3600.0) / 0.25;
+	    #Pred_kW := (#Energy_kWh + #p * DINT_TO_REAL(900 - #Count_s) / 3600.0) / 0.25;
 	END_REGION
 
 END_FUNCTION_BLOCK

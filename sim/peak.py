@@ -76,7 +76,7 @@ class Interval:               # mirrors the static part of FB "LW_Interval"
     e_prev_wh: int = 0
     e_same_s: int = 0
     dim_prev: bool = False
-    missing_s: int = 0        # seconds of the running interval before it was observed
+    count_s: int = 0          # seconds counted in energy_kwh
     # outputs
     dt_s: int = 0
     elapsed_s: int = 0
@@ -125,6 +125,7 @@ def interval_step(iv, par, tod_s, p_kw, energy_wh, comm_fault, dim14a, shed_coun
     # Integrate the last second(s) into the running interval
     if iv.index >= 0:
         iv.energy_kwh += p * iv.dt_s / 3600.0
+        iv.count_s += iv.dt_s
         iv.p_max_kw = max(iv.p_max_kw, p)
         if iv.dim_prev:                 # the signal as it was during that second
             iv.dim_s += iv.dt_s
@@ -140,7 +141,9 @@ def interval_step(iv, par, tod_s, p_kw, energy_wh, comm_fault, dim14a, shed_coun
             record = {
                 "index": iv.index,
                 "energy_kwh": iv.energy_kwh,
-                "p_avg_kw": iv.energy_kwh / 0.25,
+                # over the seconds counted: 900, or a few more or less after a
+                # small clock step
+                "p_avg_kw": iv.energy_kwh / (iv.count_s / 3600.0),
                 "p_max_kw": iv.p_max_kw,
                 "shed_events": shed_count - iv.shed_at_start,
                 "dim_s": iv.dim_s,
@@ -149,18 +152,21 @@ def interval_step(iv, par, tod_s, p_kw, energy_wh, comm_fault, dim14a, shed_coun
         # complete unless this is the first interval after start-up or the
         # clock jumped into it (steps of up to 10 s cross one boundary at most)
         iv.valid = iv.index >= 0 and not jump
-        # the part before the first call is counted at the present power
-        iv.missing_s = tod_s % INTERVAL_S
         iv.index = idx
         iv.energy_kwh = 0.0
+        iv.count_s = 0
         iv.p_max_kw = 0.0
         iv.shed_at_start = shed_count
         iv.dim_s = 0
+    elif jump:
+        # clock set inside the quarter hour: start counting again
+        iv.energy_kwh = 0.0
+        iv.count_s = 0
 
-    # Prediction of the interval average
+    # Prediction of the interval average. Every second that was not counted, past
+    # or still to come, is taken at the present power.
     iv.elapsed_s = tod_s % INTERVAL_S
-    t_rem = INTERVAL_S - iv.elapsed_s
-    iv.pred_kw = (iv.energy_kwh + p * (t_rem + iv.missing_s) / 3600.0) / 0.25
+    iv.pred_kw = (iv.energy_kwh + p * (INTERVAL_S - iv.count_s) / 3600.0) / 0.25
     return record
 
 
@@ -301,7 +307,8 @@ def outputs(loads, par, dim14a):
         "wb2_a": wb_current(wb2),
         "sg1": hp.shed,          # SG Ready state 1 (1:0) = blocked
         "sg2": False,            # state 2 (0:0) = normal operation
-        "comp_block": comp.shed,
+        # not only through shed_step(): that waits for the next clock second
+        "comp_block": comp.shed and not comp.force_on,
     }
 
 

@@ -134,7 +134,9 @@ BEGIN
 
 	    "DQ_HpSG1" := "LW_Data".Loads[3].Shed;   // SG Ready state 1 (1:0) = blocked
 	    "DQ_HpSG2" := FALSE;   // state 2 (0:0) = normal operation
-	    "DQ_CompBlock" := "LW_Data".Loads[4].Shed;
+	    // Not only through "LW_Shed": that waits for the next clock second, and
+	    // with a failed clock read there is none.
+	    "DQ_CompBlock" := "LW_Data".Loads[4].Shed AND NOT "LW_Data".Loads[4].ForceOn;
 
 	    #anyShed := FALSE;
 	    FOR #i := 1 TO 4 DO
